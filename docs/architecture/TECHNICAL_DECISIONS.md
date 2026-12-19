@@ -22,48 +22,49 @@ Template:
 - Consequences: what becomes easier, harder, or must be watched
 ```
 
-All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the Phase 0a pull request is approved.
+ADR-001 to ADR-030 were proposed in Phase 0a on 2026-12-19 and accepted by the product owner on 2026-12-20 together with the decisions in [ARCHITECTURE_REVIEW.md](ARCHITECTURE_REVIEW.md#5-product-owner-decisions). ADR-031 records one of those decisions.
 
 ## Index
 
 | ADR | Title | Status |
 |---|---|---|
-| 001 | Modular monolith | Proposed |
-| 002 | pnpm workspaces and Turborepo | Proposed |
-| 003 | Three separately deployable Next.js frontends | Proposed |
-| 004 | NestJS API and a worker that reuses the API's modules | Proposed |
-| 005 | PostgreSQL 16 with Prisma and raw SQL migrations | Proposed |
-| 006 | Tenant isolation with RLS, transaction-local settings and composite foreign keys | Proposed |
-| 007 | Application-generated UUIDv7 primary keys | Proposed |
-| 008 | Server-side sessions instead of JWTs or an external identity provider | Proposed |
-| 009 | Same-origin API through Nginx, one host-only cookie per app | Proposed |
-| 010 | Launch tokens to hand off from the Student Portal to the Exam Player | Proposed |
-| 011 | HMAC-SHA256 with a server pepper for exam credentials | Proposed |
-| 012 | Zod contracts as the single source of API shapes | Proposed |
-| 013 | Transactional outbox and BullMQ for side effects | Proposed |
-| 014 | REST for answer saves, Socket.IO only for push | Proposed |
-| 015 | Auto-submission by delayed jobs plus a database sweeper | Proposed |
-| 016 | A question version on every save; answer keys in their own table | Proposed |
-| 017 | Draft and published exam versions enforced by database triggers | Proposed |
-| 018 | Derived "scheduled, active, completed" exam states | Proposed |
-| 019 | HMAC-signed submission receipts | Proposed |
-| 020 | Rich text stored as structured JSON | Proposed |
-| 021 | Malware scanning of uploads with ClamAV | Proposed |
-| 022 | Partition only audit logs and attempt events at first | Proposed |
-| 023 | Audit logs in PostgreSQL, written in the same transaction | Proposed |
-| 024 | One candidate model for registered students and exam-only candidates | Proposed |
-| 025 | Configurable organizational unit types with an adjacency-list tree | Proposed |
-| 026 | PostgreSQL enum types for status fields | Proposed |
-| 027 | No tenant data access for platform admins without break-glass approval | Proposed |
-| 028 | Integration tests against real PostgreSQL as the runtime role | Proposed |
-| 029 | Observability with OpenTelemetry, Prometheus, Grafana and Sentry | Proposed |
-| 030 | TypeScript for local nodes unless a spike proves Go necessary | Proposed |
+| 001 | Modular monolith | Accepted |
+| 002 | pnpm workspaces and Turborepo | Accepted |
+| 003 | Three separately deployable Next.js frontends | Accepted |
+| 004 | NestJS API and a worker that reuses the API's modules | Accepted |
+| 005 | PostgreSQL 16 with Prisma and raw SQL migrations | Accepted |
+| 006 | Tenant isolation with RLS, transaction-local settings and composite foreign keys | Accepted |
+| 007 | Application-generated UUIDv7 primary keys | Accepted |
+| 008 | Server-side sessions instead of JWTs or an external identity provider | Accepted |
+| 009 | Same-origin API through Nginx, one host-only cookie per app | Accepted |
+| 010 | Launch tokens to hand off from the Student Portal to the Exam Player | Accepted |
+| 011 | HMAC-SHA256 with a server pepper for exam credentials | Accepted |
+| 012 | Zod contracts as the single source of API shapes | Accepted |
+| 013 | Transactional outbox and BullMQ for side effects | Accepted |
+| 014 | REST for answer saves, Socket.IO only for push | Accepted |
+| 015 | Auto-submission by delayed jobs plus a database sweeper | Accepted |
+| 016 | A question version on every save; answer keys in their own table | Accepted |
+| 017 | Draft and published exam versions enforced by database triggers | Accepted |
+| 018 | Derived "scheduled, active, completed" exam states | Accepted |
+| 019 | HMAC-signed submission receipts | Accepted |
+| 020 | Rich text stored as structured JSON | Accepted |
+| 021 | Malware scanning of uploads with ClamAV | Accepted |
+| 022 | Partition only audit logs and attempt events at first | Accepted |
+| 023 | Audit logs in PostgreSQL, written in the same transaction | Accepted |
+| 024 | One candidate model for registered students and exam-only candidates | Accepted |
+| 025 | Configurable organizational unit types with an adjacency-list tree | Accepted |
+| 026 | PostgreSQL enum types for status fields | Accepted |
+| 027 | No tenant data access for platform admins without break-glass approval | Accepted |
+| 028 | Integration tests against real PostgreSQL as the runtime role | Accepted |
+| 029 | Observability with OpenTelemetry, Prometheus, Grafana and Sentry | Accepted |
+| 030 | TypeScript for local nodes unless a spike proves Go necessary | Accepted |
+| 031 | Two scopes for individual exam credentials | Accepted |
 
 ---
 
 ## ADR-001: Modular monolith
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: The product has many domains (institutions, academics, exams, delivery, grading) that must change together during early development, run in strongly consistent transactions (publishing, submission, grading), and be operated by a small team.
 - Decision: One NestJS application (`apps/api`) organized as modules with explicit table ownership and public service interfaces, plus one worker process. Module boundaries are enforced by lint rules. See [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md#5-backend-modules).
@@ -72,7 +73,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-002: pnpm workspaces and Turborepo
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Five apps and four shared packages need shared types, consistent tooling and fast CI.
 - Decision: pnpm workspaces for dependency management (strict, disk-efficient, reliable lockfile) and Turborepo for task orchestration and caching.
@@ -81,7 +82,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-003: Three separately deployable Next.js frontends
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Management, student and exam-taking experiences have different users, security needs and performance budgets. The exam player must stay small and isolated.
 - Decision: `apps/management`, `apps/student`, `apps/exam-player`, all Next.js App Router, sharing `packages/ui` and `packages/contracts`, each on its own host with its own session cookie and CSP.
@@ -90,7 +91,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-004: NestJS API and a worker that reuses the API's modules
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Background jobs (grading, auto-submission, imports, reports) must use exactly the same business rules as the API. The stack names a separate `apps/worker`.
 - Decision: `apps/api` exposes its module classes through a workspace package entry (`@oes/api`). `apps/worker` is a thin NestJS application that imports those modules and registers BullMQ processors. Business logic exists once.
@@ -99,7 +100,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-005: PostgreSQL 16 with Prisma and raw SQL migrations
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: The data is relational, integrity-critical and needs RLS, triggers, exclusion constraints, partial indexes and partitioning.
 - Decision: PostgreSQL 16 as the source of truth. Prisma for schema, migrations and typed queries. Raw SQL inside Prisma migrations for everything Prisma does not model (RLS, triggers, exclusion constraints, `NULLS NOT DISTINCT` indexes, partitions, grants).
@@ -108,7 +109,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-006: Tenant isolation with RLS, transaction-local settings and composite foreign keys
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Cross-tenant leaks are the most damaging failure for a multi-tenant exam platform. Application checks alone fail when one query forgets a filter.
 - Decision: Shared schema with `institution_id` on every tenant table; RLS with `FORCE ROW LEVEL SECURITY`; the API sets `app.institution_id` with `set_config(..., true)` at the start of every transaction from the server-resolved membership; composite `(institution_id, id)` foreign keys; four `SECURITY DEFINER` resolver functions for pre-tenant lookups. See [DATABASE_DESIGN.md](DATABASE_DESIGN.md#3-tenant-isolation-in-the-database).
@@ -117,7 +118,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-007: Application-generated UUIDv7 primary keys
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: IDs appear in URLs and must not reveal counts; inserts at exam scale need index locality. PostgreSQL 16 has no built-in UUIDv7.
 - Decision: UUIDv7 generated in the application for every primary key.
@@ -126,7 +127,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-008: Server-side sessions instead of JWTs or an external identity provider
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: We need instant revocation, per-app session audiences, step-up MFA and a small attack surface.
 - Decision: Opaque 256-bit tokens in host-only `HttpOnly` cookies, stored hashed in PostgreSQL and cached briefly in Redis. Authentication, MFA and sessions are implemented in the identity module with standard libraries (Argon2id, TOTP).
@@ -135,7 +136,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-009: Same-origin API through Nginx, one host-only cookie per app
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Three frontends call one API. Cross-origin calls need CORS and looser cookies; shared cookies across apps would mix trust levels.
 - Decision: Nginx routes `/api` and `/socket.io` on each app host to the API. Each app has its own `__Host-` cookie; the API accepts only the cookie type for the audience that Nginx maps from the host.
@@ -144,7 +145,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-010: Launch tokens to hand off from the Student Portal to the Exam Player
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Registered students sign in on the Student Portal but take exams in the Exam Player on another host with its own cookie.
 - Decision: The portal requests a 60-second, single-use launch token bound to the user session and assignment, stored hashed in Redis and consumed atomically. The player exchanges it for a candidate session. The token travels in the URL fragment so it is not sent to servers or logs.
@@ -153,16 +154,16 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-011: HMAC-SHA256 with a server pepper for exam credentials
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Individual credentials and access codes must be hashed at rest. Hundreds of candidates sign in within minutes. The secrets are machine-generated with high entropy, unlike user passwords.
 - Decision: Credentials are a public lookup ID plus a 60-bit secret; the server stores `HMAC-SHA256(pepper[key_id], secret)` and compares in constant time. The pepper lives in the secret store, versioned for rotation. Rate limits per lookup ID make online guessing useless.
 - Alternatives considered: Argon2id (right for low-entropy passwords; unnecessary cost for 60-bit random secrets at sign-in peaks); storing secrets encrypted (allows retrieval, which we do not want).
-- Consequences: Fast verification at peak load. A database leak alone does not reveal credentials; a database plus pepper leak would allow offline guessing, which is why credentials also expire quickly. Node packages in Phase 7 use Argon2id verifiers instead (see [HYBRID_DEPLOYMENT_DESIGN.md](HYBRID_DEPLOYMENT_DESIGN.md#73-credential-verifiers)).
+- Consequences: Fast verification at peak load. A database leak alone does not reveal credentials; a database plus pepper leak would allow offline guessing, which is why attempt access closes soon after the sitting; the longer results access (ADR-031) only exposes the candidate's own published results, read-only. Node packages in Phase 7 use Argon2id verifiers instead (see [HYBRID_DEPLOYMENT_DESIGN.md](HYBRID_DEPLOYMENT_DESIGN.md#73-credential-verifiers)).
 
 ## ADR-012: Zod contracts as the single source of API shapes
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Three frontends, an API and a worker must agree on shapes; validation must happen on the server.
 - Decision: All request and response shapes are Zod schemas in `packages/contracts`, together with endpoint metadata (method, path, permission). The API validates input and serializes output through them; OpenAPI 3.1 is generated; frontends import types and schemas.
@@ -171,7 +172,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-013: Transactional outbox and BullMQ for side effects
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Emails, grading jobs, deadline jobs and real-time pushes must happen if and only if the business change committed.
 - Decision: Services insert `outbox_events` in the same transaction; a relay in the worker dispatches them to BullMQ queues or Socket.IO. Consumers are idempotent.
@@ -180,7 +181,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-014: REST for answer saves, Socket.IO only for push
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Answer saving must be reliable, idempotent, observable and rate-limited. Live updates (timer changes, monitoring) need push.
 - Decision: Saves are idempotent REST calls with mutation IDs and revisions. Socket.IO (with the Redis adapter) carries server-to-client messages and dashboard updates only.
@@ -189,7 +190,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-015: Auto-submission by delayed jobs plus a database sweeper
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Attempts must be submitted at their deadline even when the browser is gone, and Redis is not authoritative.
 - Decision: A delayed BullMQ job per attempt for punctuality, plus a sweeper every minute that submits any overdue attempt found in PostgreSQL. Both call the same idempotent submission service.
@@ -198,7 +199,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-016: A question version on every save; answer keys in their own table
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Published exams must never change when a teacher edits a question; answer keys must never reach candidates.
 - Decision: Every save creates an immutable `question_versions` row (deduplicated by content hash). Correctness lives only in `question_answer_keys`, which candidate-facing code never reads.
@@ -207,7 +208,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-017: Draft and published exam versions enforced by database triggers
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: "Published exam versions are immutable" must hold even against bugs and manual SQL.
 - Decision: An exam has at most one `DRAFT` version; publishing turns it into an immutable `PUBLISHED` version. Triggers block changes to published versions and their sections, items and policies. Changes go through controlled revisions (new version). Attempts reference the exact version.
@@ -216,7 +217,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-018: Derived "scheduled, active, completed" exam states
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: The specification lists draft, published, scheduled, active, completed and archived. Storing time-based states requires jobs to flip them and can go stale.
 - Decision: Store only `DRAFT`, `PUBLISHED`, `ARCHIVED`, `CANCELLED`. Compute "Scheduled", "Active" and "Completed" from sittings and server time when reading.
@@ -225,7 +226,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-019: HMAC-signed submission receipts
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Receipts must be verifiable and tamper-evident.
 - Decision: The receipt payload includes a SHA-256 digest of the final answers and is signed with HMAC-SHA256 under a versioned server key. Verification is an API operation available to staff and the candidate.
@@ -234,7 +235,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-020: Rich text stored as structured JSON
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Question stems, options, instructions and feedback need formatting, images and math, without XSS risk.
 - Decision: Store a ProseMirror-style JSON document validated against a node whitelist; render it with React components in all apps; math via KaTeX in strict mode.
@@ -243,7 +244,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-021: Malware scanning of uploads with ClamAV
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Institution documents and attachments are uploaded by external parties and later opened by staff on their own computers.
 - Decision: Uploaded files stay unavailable until the worker has sniffed their type, re-encoded images and scanned them with a ClamAV container.
@@ -252,7 +253,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-022: Partition only audit logs and attempt events at first
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Some tables grow fast; partitioning complicates unique constraints and foreign keys.
 - Decision: Monthly range partitions for `audit_logs` and `attempt_events` (append-only, time-queried, retention by age). Other tables stay unpartitioned until measurements say otherwise.
@@ -261,7 +262,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-023: Audit logs in PostgreSQL, written in the same transaction
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Every privileged or state-changing action needs an audit record that cannot be lost or skipped.
 - Decision: `AuditWriter` inserts into `audit_logs` within the business transaction. The runtime role can only insert and read. Partitions are exported and hashed for archival.
@@ -270,7 +271,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-024: One candidate model for registered students and exam-only candidates
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Product decision: both access methods share one exam engine, grading and results system.
 - Decision: `exam_candidates` represents both kinds; registered students link to their student profile. Assignments, attempts, results and receipts reference candidates only.
@@ -279,7 +280,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-025: Configurable organizational unit types with an adjacency-list tree
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Schools and universities use different hierarchies; nothing may hardcode "grade" or "department".
 - Decision: Institutions define unit types and allowed parent types; units form a tree with `parent_id`, depth limit 8, validated by triggers; subtree queries use recursive CTEs.
@@ -288,7 +289,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-026: PostgreSQL enum types for status fields
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Status fields drive state machines and must be validated.
 - Decision: Prisma enums mapped to PostgreSQL enum types. Values may be added; never removed or renamed in place (a new value plus a data migration instead).
@@ -297,7 +298,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-027: No tenant data access for platform admins without break-glass approval
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Institutions entrust exam content and student data to the platform. A compromised or careless platform account should not expose them.
 - Decision: Platform roles carry no institution permissions. Support access to tenant data requires a time-limited, read-only grant approved by an Institution Admin (or a second Super Admin in an emergency, with notification), fully audited and visible to the institution.
@@ -306,7 +307,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-028: Integration tests against real PostgreSQL as the runtime role
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: RLS, triggers, constraints and concurrency cannot be verified with mocks or SQLite.
 - Decision: Vitest integration tests start PostgreSQL 16 and Redis with Testcontainers, apply all migrations, and connect as `app_runtime`. Every suite seeds two institutions.
@@ -315,7 +316,7 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-029: Observability with OpenTelemetry, Prometheus, Grafana and Sentry
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Exam-day problems must be visible within seconds and traceable across API, worker and jobs.
 - Decision: OpenTelemetry traces (propagated into jobs), Prometheus metrics, Grafana dashboards and alerts, Sentry for errors with personal data scrubbing.
@@ -324,9 +325,18 @@ All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the
 
 ## ADR-030: TypeScript for local nodes unless a spike proves Go necessary
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-19
 - Context: Phase 7 local nodes need the same delivery rules as the cloud. The specification allows Go if justified.
 - Decision: Default to TypeScript, reusing delivery-core and the Exam Player build. Run a Phase 7 spike against target node hardware; adopt Go only if TypeScript misses the targets and the cost of maintaining rules in two languages is justified, recorded in a new ADR.
 - Alternatives considered: Go from the start (small binaries, low memory; duplicated delivery logic).
 - Consequences: One implementation of delivery rules unless evidence says otherwise.
+
+## ADR-031: Two scopes for individual exam credentials
+
+- Status: Accepted
+- Date: 2026-12-20
+- Context: Exam-only candidates have no portal account. The product owner decided (Q5) that they view published results with their credential for 30 days after publication, while sign-in to take the exam must still close soon after the sitting.
+- Decision: An individual credential has two scopes. Attempt scope: sign in to start or resume an attempt until the assignment's effective window close plus 24 hours (`exam_access_tokens.attempt_access_expires_at`). Results scope: after that, the same credential opens a read-only candidate session (`candidate_sessions.scope = RESULTS`, idle 30 min, absolute 2 h) that can only read the candidate's own published results and receipts, while a non-withdrawn publication covers the assignment and is less than 30 days old. Revocation ends both scopes. Candidates who used a shared link get results through the institution unless issued individual credentials. See [EXAMINATION_WORKFLOW.md](EXAMINATION_WORKFLOW.md#63-individual-credentials).
+- Alternatives considered: One expiry for both purposes (either the exam stays enterable for weeks, or results are unreachable); emailing a separate results link (needs an email address, which exam-only candidates often do not have); a second results-only code (more slips to print and lose).
+- Consequences: Credential slips must be kept by candidates for a month. Results-scope sign-ins go through the same rate limits as attempt sign-ins. The results-scope session must be tested to refuse every attempt and answer endpoint.
