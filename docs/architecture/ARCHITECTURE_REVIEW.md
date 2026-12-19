@@ -1,0 +1,135 @@
+# Architecture Review (Phase 0a)
+
+Status: For product owner review.
+
+The specification asks for the architecture to be reviewed for inconsistencies, missing relationships, security gaps and unnecessary complexity before Phase 1 begins. This document records that review, what was changed because of it, what risk remains, and the decisions that belong to the product owner.
+
+---
+
+## 1. Document map
+
+| Document | Answers |
+|---|---|
+| [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) | What the parts are, what each owns, how requests and data flow, API conventions, deployment, observability |
+| [DATABASE_DESIGN.md](DATABASE_DESIGN.md) | Every table, constraint, index and delete policy; tenant isolation in the database; ER diagrams |
+| [ROLE_PERMISSION_MATRIX.md](ROLE_PERMISSION_MATRIX.md) | Who can do what, where, and how it is tested |
+| [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) | Threats, controls, privacy, audit, and honest limitations |
+| [EXAMINATION_WORKFLOW.md](EXAMINATION_WORKFLOW.md) | The exam from authoring to appeals, including timing rules and edge cases |
+| [HYBRID_DEPLOYMENT_DESIGN.md](HYBRID_DEPLOYMENT_DESIGN.md) | How local exam nodes will work in Phase 7 |
+| [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) | Phases, acceptance criteria, testing strategy, load tests |
+| [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md) | 30 decisions with alternatives and trade-offs |
+
+---
+
+## 2. How the review was done
+
+1. Read every document against the specification ([../MASTER_SPEC.md](../MASTER_SPEC.md)) and the project rules ([../../AGENTS.md](../../AGENTS.md)), requirement by requirement.
+2. Traced five journeys across all documents: institution onboarding, school and university setup, exam authoring and publishing, taking an exam with each access method, and grading to appeal. Every step had to name its tables, permissions, checks and audit events.
+3. Checked every table for tenant column, RLS class, composite foreign keys, owning module and delete policy.
+4. Walked the threat model against each journey.
+5. Mechanical checks: all 86 relative links and section anchors in the architecture documents resolve; all 21 Mermaid diagrams parse with Mermaid 11.
+
+---
+
+## 3. Findings and resolutions
+
+### 3.1 Inconsistencies
+
+| # | Finding | Resolution |
+|---|---|---|
+| 1 | The specification gives one lifecycle (PENDING to REJECTED) for institutions, but also lists `institution_applications` as a separate table with its own review. Two status fields could disagree. | The institution row is created when the application is submitted and carries the lifecycle. Application rows record each submission and its decision. Resubmission after rejection creates a new application row ([DATABASE_DESIGN.md](DATABASE_DESIGN.md#53-institutions)). |
+| 2 | The specification lists "scheduled, active, completed" as exam states, which depend on the clock. Stored, they go stale. | Stored states are `DRAFT, PUBLISHED, ARCHIVED, CANCELLED`; time-based states are computed (ADR-018). |
+| 3 | The exam builder's Schedule step comes before publishing, but sittings were first defined as belonging only to published versions. | Sittings may exist on draft versions and are inert until publishing; assignments require a published version. Fixed in the consistency commit. |
+| 4 | Rate-limit behaviour during a Redis outage was described differently in two documents. | Sign-in limits fail closed; answer-save limits fail open with an alert. Fixed in the consistency commit. |
+| 5 | The specification's question options carry correct answers, while the security rules forbid keys reaching candidates. | Correctness moved to `question_answer_keys`; options hold no correctness data (ADR-016). |
+| 6 | The specification says "Exam Candidate and Exam Assignment model" but the table list has no candidate table. | Added `exam_candidates` (ADR-024). |
+
+### 3.2 Missing relationships and tables
+
+| # | Gap | Resolution |
+|---|---|---|
+| 7 | No record of the per-attempt paper (shuffled order, random draws): reconnects and reviews could show a different paper. | `attempt_items` with a stored seed and option order. |
+| 8 | No candidate session table: exam-only candidates are not users, so `user_sessions` cannot hold them. | `candidate_sessions`, bound to one assignment. |
+| 9 | Time extensions and pauses had nowhere to be recorded. | `attempt_time_adjustments`. |
+| 10 | Correcting a wrong answer key after publication would require editing an immutable version. | `grading_corrections` plus regrade revisions (ADR-017). |
+| 11 | "Maintain the original score and adjustments separately" needs more than one score column. | Append-only `grading_records` revisions, `exam_results.raw_score` never overwritten, `grade_adjustments` rows. |
+| 12 | Linear navigation without return cannot be enforced without server-side position. | `exam_attempts.current_item_position`. |
+| 13 | Shared-link sign-in by personal PIN had no column. | `exam_candidates.verification_pin_hash`. Fixed in the consistency commit. |
+| 14 | Password recovery, students and staff management, pass/fail grading, attachments, imports, exports and idempotent submission each needed tables the specification does not list. | `auth_tokens`, `student_profiles`, `staff_profiles`, `grading_scales`, `stored_files`, `import_jobs`, `report_jobs`, `idempotency_keys`, `outbox_events` ([DATABASE_DESIGN.md](DATABASE_DESIGN.md#6-mapping-from-the-specifications-table-list)). |
+| 15 | Supervisors (future role) need a link to the sittings they supervise. | `exam_supervisors`. |
+
+### 3.3 Security gaps closed during design
+
+| # | Gap | Resolution |
+|---|---|---|
+| 16 | `SECURITY DEFINER` lookup functions owned by the table owner would still be filtered by `FORCE ROW LEVEL SECURITY` and return nothing, tempting someone to disable RLS. | A dedicated `app_routing` owner role with `BYPASSRLS` and narrow `SELECT` grants owns the four resolvers ([DATABASE_DESIGN.md](DATABASE_DESIGN.md#34-resolver-functions)). |
+| 17 | Super Admins must read application documents of institutions that are not yet active, without an "all tenants" mode. | Platform actions on one institution run in that institution's tenant context, with platform permission checks and audit. |
+| 18 | Offline nodes would need the credential pepper to verify credentials. | Per-package Argon2id verifiers computed at issuance; the pepper never leaves the cloud ([HYBRID_DEPLOYMENT_DESIGN.md](HYBRID_DEPLOYMENT_DESIGN.md#73-credential-verifiers)). |
+| 19 | Answer writes after the deadline could slip through a service bug. | A database trigger re-checks attempt status and deadline on every answer write. |
+| 20 | Staff who distribute exams do not necessarily need to read them. | Separate `exams.content.view` permission; Institution Staff schedule, assign and print credentials without content access. |
+| 21 | Teachers with assistant or grader duties would get full teacher rights. | Teaching-assignment roles narrow the Teacher role per offering. |
+| 22 | Login storms at sitting start could exhaust memory with Argon2id. | Bounded hashing pool, rate limits before hashing, cheap HMAC verification for exam credentials (ADR-011). |
+
+### 3.4 Unnecessary complexity avoided
+
+Deliberately not in the design, each with a stated condition for revisiting it:
+
+| Not included | Revisit when |
+|---|---|
+| Microservices, separate databases per module | A module needs independent scaling that load tests prove the monolith cannot provide |
+| Kafka or another message broker | Outbox plus BullMQ cannot keep up, measured |
+| Kubernetes | The team operates enough services that a managed container platform is no longer sufficient |
+| A separate identity server | Phase 6 enterprise sign-in needs features that are cheaper to buy than build |
+| Event sourcing and CQRS read stores | Never planned for the cloud; the node journal (Phase 7) is the one append-only log |
+| GraphQL | Not needed; REST with contracts covers all clients |
+| `ltree` or closure tables for the academic tree | Subtree queries appear in slow-query logs |
+| Partitioning every large table | Table sizes or load tests show need (ADR-022) |
+| Hash-chained audit rows | Required by a customer or regulator; partition hashing covers archival now |
+| Public-key receipt signatures | A third party needs to verify receipts offline (ADR-019) |
+| Custom roles UI before Phase 6 | Schema supports them already |
+
+Accepted complexity, with reasons: three frontends and Nginx in local development (security isolation of the Exam Player, ADR-003 and ADR-009); ClamAV (untrusted documents opened by staff, ADR-021); RLS on top of application checks (cross-tenant leaks are the worst failure, ADR-006).
+
+---
+
+## 4. Residual risks
+
+| Risk | Level | Note |
+|---|---|---|
+| Impersonation in unsupervised remote exams | High | Software alone cannot prove identity; supervision or proctoring needed. Must be explained to institutions honestly. |
+| Content copied with cameras or second devices | High | Shuffling and watermarks deter; nothing prevents it in a browser. |
+| Insider leaks of exam content | Medium | Traceable through audit, not preventable. |
+| Exam-day overload beyond tested levels | Medium | Load tests, quotas, staggered starts, change freezes. |
+| Supply-chain compromise | Medium | Scanning, pinning, SBOM; industry-wide residual risk. |
+| Students without MFA targeted by credential stuffing | Low to medium | Breached-password checks, rate limits, optional MFA. |
+
+---
+
+## 5. Decisions for the product owner
+
+These change behaviour customers will notice, or have legal or commercial weight, so they are not mine to settle. Each has a recommended default that the design currently assumes.
+
+| # | Question | Recommended default | Where it matters |
+|---|---|---|---|
+| Q1 | Product domain and host names (management, student, exam, files, nodes) | `manage.`, `my.`, `exam.`, `files.`, `nodes.` under one registrable domain | Cookies, CSP, Nginx (Phase 0b) |
+| Q2 | Hosting provider and region; which data protection laws apply to the first customers | Decide before Phase 0b ends and before any real data is stored | Deployment, privacy terms |
+| Q3 | Retention defaults | Results and answers 7 years after the academic year; attempt events 2 years; audit 7 years; proctoring media 90 days | [DATABASE_DESIGN.md](DATABASE_DESIGN.md#102-retention-defaults-configurable-per-institution-to-be-confirmed) |
+| Q4 | Default closing policy and network grace | `HARD_CLOSE`, 10 seconds grace, both configurable per exam | Timing rules |
+| Q5 | How exam-only candidates see published results after their sitting | In the Exam Player with their credential until 30 days after publication, then only through the institution | Credential expiry, candidate access |
+| Q6 | Self-registration through shared links (anyone with the link and code creates their own candidate record) | Not supported: candidates must be on the roster | Distribution |
+| Q7 | Institution activation after approval | Manual by the Super Admin (separate step, as the lifecycle lists APPROVED and ACTIVE separately) | Onboarding |
+| Q8 | Must an admin approve before teachers publish exams or results? | No by default; institution setting to require it in Phase 5 | Permissions |
+| Q9 | Students without email (young pupils) | Institution-managed accounts with generated usernames and one-time setup codes | Identity |
+| Q10 | Emergency break-glass without an institution admin's approval (second Super Admin, institution notified) | Allowed, audited | Support |
+| Q11 | Languages for the first release | English first; all strings in catalogues from day one so others can be added | Frontends |
+| Q12 | Password minimum lengths | 12 for staff and admins, 8 for students, institution can raise | Identity |
+| Q13 | Appeal window | 7 days after publication, institution setting | Results |
+| Q14 | Supervisors in Phase 5 | Include the Exam Supervisor role in Phase 5 with monitoring only | Roadmap |
+
+Hybrid-specific questions are listed in [HYBRID_DEPLOYMENT_DESIGN.md](HYBRID_DEPLOYMENT_DESIGN.md#18-open-questions) and can wait until Phase 7.
+
+---
+
+## 6. Next step
+
+After approval of this pull request, all ADRs move to `Accepted`, answered questions are folded into the documents, and Phase 0b (engineering foundation, see [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#32-phase-0b-engineering-foundation)) can start on its own branch.
