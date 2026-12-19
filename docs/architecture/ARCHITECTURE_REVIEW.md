@@ -1,6 +1,6 @@
 # Architecture Review (Phase 0a)
 
-Status: For product owner review.
+Status: Reviewed. Product owner decisions recorded on 2026-12-20 (section 5); two items still need input (Q1 domain name, Q2 country and applicable law).
 
 The specification asks for the architecture to be reviewed for inconsistencies, missing relationships, security gaps and unnecessary complexity before Phase 1 begins. This document records that review, what was changed because of it, what risk remains, and the decisions that belong to the product owner.
 
@@ -105,26 +105,28 @@ Accepted complexity, with reasons: three frontends and Nginx in local developmen
 
 ---
 
-## 5. Decisions for the product owner
+## 5. Product owner decisions
 
-These change behaviour customers will notice, or have legal or commercial weight, so they are not mine to settle. Each has a recommended default that the design currently assumes.
+These change behaviour customers will notice, or have legal or commercial weight, so they were put to the product owner. On 2026-12-20 the product owner accepted every recommended default except where the Decision column says otherwise. The decisions are folded into the documents listed.
 
-| # | Question | Recommended default | Where it matters |
+| # | Question | Decision | Folded into |
 |---|---|---|---|
-| Q1 | Product domain and host names (management, student, exam, files, nodes) | `manage.`, `my.`, `exam.`, `files.`, `nodes.` under one registrable domain | Cookies, CSP, Nginx (Phase 0b) |
-| Q2 | Hosting provider and region; which data protection laws apply to the first customers | Decide before Phase 0b ends and before any real data is stored | Deployment, privacy terms |
-| Q3 | Retention defaults | Results and answers 7 years after the academic year; attempt events 2 years; audit 7 years; proctoring media 90 days | [DATABASE_DESIGN.md](DATABASE_DESIGN.md#102-retention-defaults-configurable-per-institution-to-be-confirmed) |
-| Q4 | Default closing policy and network grace | `HARD_CLOSE`, 10 seconds grace, both configurable per exam | Timing rules |
-| Q5 | How exam-only candidates see published results after their sitting | In the Exam Player with their credential until 30 days after publication, then only through the institution | Credential expiry, candidate access |
-| Q6 | Self-registration through shared links (anyone with the link and code creates their own candidate record) | Not supported: candidates must be on the roster | Distribution |
-| Q7 | Institution activation after approval | Manual by the Super Admin (separate step, as the lifecycle lists APPROVED and ACTIVE separately) | Onboarding |
-| Q8 | Must an admin approve before teachers publish exams or results? | No by default; institution setting to require it in Phase 5 | Permissions |
-| Q9 | Students without email (young pupils) | Institution-managed accounts with generated usernames and one-time setup codes | Identity |
-| Q10 | Emergency break-glass without an institution admin's approval (second Super Admin, institution notified) | Allowed, audited | Support |
-| Q11 | Languages for the first release | English first; all strings in catalogues from day one so others can be added | Frontends |
-| Q12 | Password minimum lengths | 12 for staff and admins, 8 for students, institution can raise | Identity |
-| Q13 | Appeal window | 7 days after publication, institution setting | Results |
-| Q14 | Supervisors in Phase 5 | Include the Exam Supervisor role in Phase 5 with monitoring only | Roadmap |
+| Q1 | Product domain and host names (management, student, exam, files, nodes) | Host layout accepted: `manage.`, `my.`, `exam.`, `files.`, `nodes.` under one registrable domain. **Domain name not provided yet**: documents keep the `<domain>` placeholder. | All documents use `<domain>`; Nginx and CSP in Phase 0b |
+| Q2 | Hosting region; data protection law for the first customers | Hosting region stays an open item for Phase 0b. **Country of the first customers not provided yet**: the applicable law is marked pending. | [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#13-privacy-and-data-protection), [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#8-risks) |
+| Q3 | Retention defaults | Accepted: results and answers 7 years after the academic year; attempt events 2 years; audit 7 years; proctoring media 90 days | [DATABASE_DESIGN.md](DATABASE_DESIGN.md#102-retention-defaults-configurable-per-institution), [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#12-audit-logging) |
+| Q4 | Default closing policy and network grace | Accepted: `HARD_CLOSE`, 10 seconds grace, both configurable per exam | [EXAMINATION_WORKFLOW.md](EXAMINATION_WORKFLOW.md#53-deadline), [DATABASE_DESIGN.md](DATABASE_DESIGN.md#57-exams) |
+| Q5 | How exam-only candidates see published results | **Changed by the product owner:** they view published results with their credential for 30 days after publication. Sign-in to start an attempt still closes at window close plus 24 hours; after that the credential opens only a read-only results session (ADR-031). | [EXAMINATION_WORKFLOW.md](EXAMINATION_WORKFLOW.md#63-individual-credentials), [DATABASE_DESIGN.md](DATABASE_DESIGN.md#58-distribution), [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#45-candidate-authentication), [ROLE_PERMISSION_MATRIX.md](ROLE_PERMISSION_MATRIX.md#66-exam-candidates-candidate-session), [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md#adr-031-two-scopes-for-individual-exam-credentials) |
+| Q6 | Self-registration through shared links | Accepted: not supported; candidates must be on the roster | [EXAMINATION_WORKFLOW.md](EXAMINATION_WORKFLOW.md#73-shared-link-and-access-code) |
+| Q7 | Institution activation after approval | Accepted: manual Super Admin step after approval | [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md#71-institution-onboarding) |
+| Q8 | Must an admin approve before teachers publish exams or results? | Accepted: no by default; institution setting to require it in Phase 5 | [ROLE_PERMISSION_MATRIX.md](ROLE_PERMISSION_MATRIX.md#52-institution) |
+| Q9 | Students without email | Accepted: institution-managed accounts with generated usernames and one-time setup codes | [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#44-account-flows) |
+| Q10 | Emergency break-glass with a second Super Admin, institution notified | Accepted: allowed, audited | [ROLE_PERMISSION_MATRIX.md](ROLE_PERMISSION_MATRIX.md#7-institutional-boundaries) |
+| Q11 | Languages for the first release | Accepted: English first; all strings in catalogues from day one | [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md#13-frontend-architecture) |
+| Q12 | Password minimum lengths | Accepted: 12 for staff and admins, 8 for students, institution can raise | [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#41-passwords) |
+| Q13 | Appeal window | Accepted: 7 days after publication, institution setting | [EXAMINATION_WORKFLOW.md](EXAMINATION_WORKFLOW.md#134-appeals) |
+| Q14 | Supervisors in Phase 5 | Accepted: Exam Supervisor role in Phase 5 with monitoring only | [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#37-phase-5-grading-monitoring-and-reporting) |
+
+Still needed from the product owner: the domain name (Q1, when bought) and the first customers' country (Q2), so the applicable data protection law can be named in [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#13-privacy-and-data-protection). Neither blocks Phase 0b from starting; the country must be known before any real data is stored.
 
 Hybrid-specific questions are listed in [HYBRID_DEPLOYMENT_DESIGN.md](HYBRID_DEPLOYMENT_DESIGN.md#18-open-questions) and can wait until Phase 7.
 
@@ -132,4 +134,4 @@ Hybrid-specific questions are listed in [HYBRID_DEPLOYMENT_DESIGN.md](HYBRID_DEP
 
 ## 6. Next step
 
-After approval of this pull request, all ADRs move to `Accepted`, answered questions are folded into the documents, and Phase 0b (engineering foundation, see [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#32-phase-0b-engineering-foundation)) can start on its own branch.
+All ADRs are `Accepted` (ADR-001 to ADR-031). When this pull request is approved and merged, Phase 0b (engineering foundation, see [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#32-phase-0b-engineering-foundation)) can start on its own branch.

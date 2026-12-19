@@ -294,7 +294,7 @@ sequenceDiagram
   API->>DB: Institution APPROVED, provision settings, system roles, subscription, admin membership invitation, audit, outbox
   W->>A: Email invitation to become Institution Admin
   A->>MP: Accept invitation, enrol MFA
-  SA->>MP: Activate (or automatic on first admin activation, per platform setting)
+  SA->>MP: Activate (separate manual step, decision Q7)
   API->>DB: Institution ACTIVE, audit
 ```
 

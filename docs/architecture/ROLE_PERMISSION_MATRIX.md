@@ -276,7 +276,7 @@ Anything whose `institution_id` equals the resolved institution, subject to RLS.
 
 ### 6.6 Exam candidates (candidate session)
 
-- Can: read the delivery projection of their assigned exam version (no keys), start an attempt on their own assignment when eligible, save answers and flags for that attempt, send integrity events for it, submit it, read its receipt, and read their published results while the credential or session is valid and the publication allows.
+- Can: read the delivery projection of their assigned exam version (no keys), start an attempt on their own assignment when eligible, save answers and flags for that attempt, send integrity events for it, submit it, read its receipt, and read their own published results at the published visibility. With an individual credential, results stay readable through a results-only session until 30 days after publication (see [EXAMINATION_WORKFLOW.md](EXAMINATION_WORKFLOW.md#63-individual-credentials)).
 - Cannot: see any other assignment, candidate, exam, or any management or student portal resource. A candidate session is bound to one assignment.
 
 ### 6.7 Status codes for resource checks

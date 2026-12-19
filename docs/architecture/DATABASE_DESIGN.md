@@ -555,7 +555,7 @@ Triggers (section 7): once `status <> 'DRAFT'`, only `status` (PUBLISHED to RETI
 | institution_id | uuid | |
 | navigation | enum `FREE, LINEAR, LINEAR_NO_RETURN` | |
 | shuffle_sections | boolean | |
-| closing_policy | enum `HARD_CLOSE, FULL_DURATION` | See [EXAMINATION_WORKFLOW.md](EXAMINATION_WORKFLOW.md#5-scheduling-and-timing) |
+| closing_policy | enum `HARD_CLOSE, FULL_DURATION` | Default `HARD_CLOSE`. See [EXAMINATION_WORKFLOW.md](EXAMINATION_WORKFLOW.md#5-scheduling-and-timing) |
 | late_start_cutoff_minutes | integer NULL | No new starts after `window_opens_at + cutoff` |
 | network_grace_seconds | integer | CK `BETWEEN 0 AND 30`, default 10 |
 | attempt_scoring | enum `BEST, LATEST, FIRST, AVERAGE` | Which attempt counts when several are allowed |
@@ -650,16 +650,18 @@ PIX UK `(exam_id, candidate_id) WHERE status IN ('ASSIGNED','COMPLETED')`. IX `(
 | secret_hash | bytea | HMAC-SHA256 with server pepper over the secret half |
 | key_id | text | |
 | batch_id | uuid NULL | Groups credentials generated and printed together |
-| expires_at | timestamptz | |
+| attempt_access_expires_at | timestamptz | Sign-in to start or resume an attempt closes here: the assignment's effective window close plus 24 hours |
 | revoked_at, revoke_reason | | |
 | last_used_at | timestamptz NULL | |
 | issued_by_membership_id, issued_at | | |
 
 PIX UK `(assignment_id) WHERE revoked_at IS NULL` (one live credential per assignment; reissuing revokes the previous one).
 
+A credential has two scopes (ADR-031). **Attempt access** ends at `attempt_access_expires_at`. **Result access** needs no column: it is allowed while the credential is not revoked and a non-withdrawn `result_publications` row covers the assignment with `now() <= published_at + interval '30 days'`. A credential used after attempt access has ended can only open a results-scoped session.
+
 ### 5.9 Delivery
 
-**candidate_sessions**: `id`, `institution_id`, `candidate_id`, `assignment_id`, `token_hash bytea` UK, `auth_method` enum `ACCOUNT_LAUNCH, INDIVIDUAL_CREDENTIAL, SHARED_LINK_CODE`, `user_session_id uuid NULL` (the portal session that launched it), `session_device_id`, `csrf_secret_hash`, `created_at`, `last_seen_at`, `expires_at`, `revoked_at`, `revoke_reason`, `ip inet`, `user_agent`. IX `(institution_id, assignment_id) WHERE revoked_at IS NULL`.
+**candidate_sessions**: `id`, `institution_id`, `candidate_id`, `assignment_id`, `token_hash bytea` UK, `auth_method` enum `ACCOUNT_LAUNCH, INDIVIDUAL_CREDENTIAL, SHARED_LINK_CODE`, `scope` enum `ATTEMPT, RESULTS` (a `RESULTS` session can only read the candidate's own published results and receipts), `user_session_id uuid NULL` (the portal session that launched it), `session_device_id`, `csrf_secret_hash`, `created_at`, `last_seen_at`, `expires_at`, `revoked_at`, `revoke_reason`, `ip inet`, `user_agent`. IX `(institution_id, assignment_id) WHERE revoked_at IS NULL`.
 
 **session_devices**: `id`, `institution_id`, `candidate_id`, `device_key_hash bytea` (hash of a random ID the player stores locally; identifies a browser profile, not a person, and is not an authentication factor), `user_agent`, `first_ip`, `first_seen_at`, `last_seen_at`. UK `(institution_id, candidate_id, device_key_hash)`.
 
@@ -954,7 +956,7 @@ Only `ACTIVE` institutions can sign users in to institution features or start at
 
 `CASCADE` is used only for: `role_permissions` (custom role deletion), draft `exam_sections`/`exam_questions`/`exam_policies` when a draft version is deleted, `notification_deliveries` with their notification, and `academic_group_members` with a soft-deleted-then-purged group that never had enrollments.
 
-### 10.2 Retention defaults (configurable per institution, to be confirmed)
+### 10.2 Retention defaults (configurable per institution)
 
 | Data | Default |
 |---|---|
@@ -964,7 +966,7 @@ Only `ACTIVE` institutions can sign users in to institution features or start at
 | Audit logs | 7 years |
 | User sessions | 90 days after expiry |
 
-These defaults are an open question for the product owner (see [ARCHITECTURE_REVIEW.md](ARCHITECTURE_REVIEW.md)).
+These defaults were confirmed by the product owner on 2026-12-20 (decision Q3 in [ARCHITECTURE_REVIEW.md](ARCHITECTURE_REVIEW.md#5-product-owner-decisions)). Where a law that applies to an institution requires a different period, the institution setting follows the law.
 
 ---
 

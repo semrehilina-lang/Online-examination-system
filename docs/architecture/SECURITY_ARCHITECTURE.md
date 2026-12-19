@@ -125,8 +125,8 @@ The threat model is reviewed at the end of every phase and whenever a new extern
 |---|---|---|---|
 | Cookie | `__Host-oes_m` | `__Host-oes_s` | `__Host-oes_x` |
 | Token | 256-bit random, stored only as SHA-256 hash | same | same |
-| Idle timeout | 30 min | 2 h | none during an attempt; 30 min otherwise |
-| Absolute lifetime | 12 h | 7 days | until attempt deadline plus 30 min, max 12 h |
+| Idle timeout | 30 min | 2 h | none during an attempt; 30 min otherwise and for results-only sessions |
+| Absolute lifetime | 12 h | 7 days | attempt scope: until attempt deadline plus 30 min, max 12 h; results scope: 2 h |
 | Attributes | `Secure; HttpOnly; SameSite=Lax; Path=/` (host-only) | same | same |
 
 - Sessions are rows in PostgreSQL, cached in Redis for 60 seconds. Revocation deletes the cache entry, so it takes effect within one request.
@@ -157,7 +157,7 @@ The threat model is reviewed at the end of every phase and whenever a new extern
 | Method | What the candidate presents | Verification | Protections |
 |---|---|---|---|
 | Registered student | Signed in to the Student Portal; clicks "Start" | Student Portal requests a launch token (256-bit, 60 s, single use, bound to user session and assignment); the Exam Player exchanges it for a candidate session | Token consumed atomically; eligibility re-checked on exchange |
-| Individual credential | Lookup ID and secret printed on a slip, e.g. `K7Q2-M9XD` and `4TZP-8WNE-R3HC` | `resolve_access_token(lookup)` finds the institution; constant-time compare of `HMAC-SHA256(pepper[key_id], secret)` | 60-bit secret (12 Crockford Base32 characters); 5 failures per lookup ID per 15 min, then a 15-min block; per-IP and per-sitting limits; expiry; revocation; reissue revokes the old credential |
+| Individual credential | Lookup ID and secret printed on a slip, e.g. `K7Q2-M9XD` and `4TZP-8WNE-R3HC` | `resolve_access_token(lookup)` finds the institution; constant-time compare of `HMAC-SHA256(pepper[key_id], secret)` | 60-bit secret (12 Crockford Base32 characters); 5 failures per lookup ID per 15 min, then a 15-min block; per-IP and per-sitting limits; attempt sign-in closes 24 h after the window closes, after which the credential opens only a read-only results session until 30 days after publication; revocation ends both; reissue revokes the old credential |
 | Shared link + access code | URL `/e/{linkId}`, an access code announced in the room, and the candidate's own identity from the roster (candidate number, plus date of birth or a personal PIN when the institution enables it) | `resolve_public_exam_link`; HMAC compare of the code; the identity must match an assignment for that sitting | Link alone grants nothing; access code rate-limited per link and per IP; use counts; revocation; optional allow-listed IP ranges for in-room sittings |
 
 The secrets of individual credentials are shown once at generation (on-screen, PDF slips or CSV) and cannot be retrieved later, only reissued. Generation, printing and export are audited.
@@ -369,7 +369,7 @@ The server never fetches URLs supplied by users. The application's `website` fie
 - **Fields:** see [DATABASE_DESIGN.md](DATABASE_DESIGN.md#513-notifications-files-jobs-audit-outbox). The `changes` field holds a redacted diff: passwords, tokens, secrets and answer content are never written.
 - **Integrity:** the runtime role can only insert and select; updates and deletes are blocked by grants and a trigger. Monthly partitions are exported and hashed for long-term archival.
 - **Access:** institution audit with `audit.view` (own institution only); platform audit with `platform.audit.view`. Viewing audit logs is itself audited.
-- **Retention:** 7 years by default (to be confirmed).
+- **Retention:** 7 years by default (confirmed, decision Q3).
 
 ---
 
@@ -380,7 +380,8 @@ The server never fetches URLs supplied by users. The application's `website` fie
 - **Roles:** the institution decides what data it collects about its students (controller); the platform processes it on the institution's behalf (processor). The data processing terms are a commercial document outside this repository.
 - **Rights requests:** export of a person's data per institution; erasure by anonymization where retention rules allow; both audited.
 - **Third parties:** email provider (recipient address and message content), error monitoring (scrubbed of personal data and bodies), hosting provider. Each is listed in a public subprocessor list.
-- **Data residency:** the hosting region is a product decision (see [ARCHITECTURE_REVIEW.md](ARCHITECTURE_REVIEW.md)). The architecture supports a single region now and separate regional deployments later.
+- **Applicable law:** pending. The first customers' country has not been confirmed yet (decision Q2 in [ARCHITECTURE_REVIEW.md](ARCHITECTURE_REVIEW.md#5-product-owner-decisions)). Once it is, this section names the data protection law that applies and how the product meets its main obligations (lawful basis, children's data, breach notification, cross-border transfer, data subject rights).
+- **Data residency:** the hosting region is an open item for Phase 0b and is decided there, before any real data is stored, with the applicable law's transfer rules in mind. The architecture supports a single region now and separate regional deployments later.
 
 ---
 

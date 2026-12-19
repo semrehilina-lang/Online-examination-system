@@ -285,7 +285,7 @@ A successful frontend build alone never completes a phase.
 | Prisma limitations with RLS and partitioning | Workarounds in raw SQL | Tenant transaction helper; raw SQL migrations reviewed; ADR if Prisma blocks a requirement |
 | Over-trusting browser integrity signals | Unfair accusations | Human review required; limitations documented and shown to institutions |
 | Small team, three contributors | Review bottlenecks | Small pull requests per step; rotation queue; clear phase reports |
-| Hosting region and data protection obligations unclear | Rework of deployment | Decide in Phase 0b (open question) before real data is stored |
+| Hosting region and data protection obligations unclear | Rework of deployment | Hosting region decided in Phase 0b before real data is stored; applicable law named once the first customers' country is confirmed |
 
 ---
 

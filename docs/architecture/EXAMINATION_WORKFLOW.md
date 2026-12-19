@@ -153,7 +153,7 @@ HARD_CLOSE:     deadline_at = min(now + allot, close)
 FULL_DURATION:  deadline_at = now + allot
 ```
 
-`FULL_DURATION` lets a late starter use the full duration even past the window close; the late-start cutoff is what stops someone from starting at 11:59. When `HARD_CLOSE` shortens the attempt, the player shows "You will have N minutes, because the exam window closes at 12:00" before the candidate confirms the start.
+`HARD_CLOSE` is the default for new exams, with a network grace of 10 seconds; both are configurable per exam (product decision Q4). `FULL_DURATION` lets a late starter use the full duration even past the window close; the late-start cutoff is what stops someone from starting at 11:59. When `HARD_CLOSE` shortens the attempt, the player shows "You will have N minutes, because the exam window closes at 12:00" before the candidate confirms the start.
 
 Worked example from the specification (availability 09:00–12:00, duration 60 minutes):
 
@@ -203,7 +203,16 @@ Each assignment records version, sitting, window override, allowed attempts, ext
 
 - Generated per assignment in batches (`exams.credentials.manage`, step-up). Each credential is a public lookup ID and a 60-bit secret.
 - The secret is shown once: on screen, as printable PDF slips (candidate name, number, exam, sitting, lookup ID, secret, sign-in URL) and optionally as CSV. The server stores only the HMAC.
-- Credentials expire at the sitting's window close plus a configurable margin (default 24 hours) and can be revoked or reissued (reissue revokes the old one).
+- A credential has two scopes with different lifetimes (ADR-031):
+
+| Scope | What the candidate can do | Allowed until |
+|---|---|---|
+| Attempt | Sign in to start or resume an attempt | The assignment's effective window close plus 24 hours |
+| Results | Sign in to view their own published results and receipts (read-only) | 30 days after the publication that covers the assignment; not before publication |
+
+- Signing in after attempt access has ended opens a results-scoped session if a publication covers the assignment and is less than 30 days old; otherwise the generic "not valid" message is shown. After 30 days, results are available only through the institution.
+- Credentials can be revoked at any time, which ends both scopes, or reissued (reissue revokes the old one).
+- Candidates who signed in through a shared link (section 6.4) have no personal credential, so they see published results through the institution unless the institution also issues them individual credentials.
 
 ### 6.4 Shared link with access code
 
@@ -241,13 +250,13 @@ sequenceDiagram
 
 1. The candidate opens `https://exam.<domain>` and enters the lookup ID and secret from their slip.
 2. The API resolves the lookup ID to its institution, checks rate limits, verifies the HMAC in constant time, checks expiry and revocation, and checks the assignment is `ASSIGNED`.
-3. On success it creates a candidate session bound to that assignment and shows the instructions. Failures return one generic message ("These details are not valid for an exam that is open now.") and are counted.
+3. On success it creates a candidate session bound to that assignment and shows the instructions. If attempt access has ended (section 6.3), it creates a results-scoped session instead, when results are published and less than 30 days old. Failures return one generic message ("These details are not valid for an exam that is open now.") and are counted.
 
 ### 7.3 Shared link and access code
 
 1. The candidate opens `/e/{linkId}`. The page shows the exam title and sitting only.
 2. They enter the access code and their identity from the roster: candidate number (or student number), plus date of birth or a personal PIN if the institution enabled that.
-3. The API verifies the code (HMAC, validity, use limit, IP range), then finds an `ASSIGNED` assignment in that sitting for that identity. No match, no entry. Self-registration through a shared link is not supported (see open questions in [ARCHITECTURE_REVIEW.md](ARCHITECTURE_REVIEW.md)).
+3. The API verifies the code (HMAC, validity, use limit, IP range), then finds an `ASSIGNED` assignment in that sitting for that identity. No match, no entry. Self-registration through a shared link is not supported: candidates must be on the roster (product decision Q6 in [ARCHITECTURE_REVIEW.md](ARCHITECTURE_REVIEW.md#5-product-owner-decisions)).
 4. On success, a candidate session is created as in 7.2.
 
 ---
