@@ -169,7 +169,7 @@ The specification names 24 backend concerns. They are grouped into the modules b
 
 | Module | Owns tables | Exposes (service API, examples) | Depends on |
 |---|---|---|---|
-| **platform** (not a domain module) | `outbox_events` | `TenantContext`, `withTenantTransaction`, `AuditWriter`, `OutboxPublisher`, error mapping, request context, telemetry | none |
+| **platform** (not a domain module) | `outbox_events`, `idempotency_keys` | `TenantContext`, `withTenantTransaction`, `AuditWriter`, `OutboxPublisher`, error mapping, request context, telemetry | none |
 | **identity** | `users`, `user_sessions`, `user_mfa_factors`, `user_recovery_codes`, `auth_tokens` | `AuthService.login/logout/verifyMfa`, `SessionService.resolve/revoke`, `UserService.create/deactivate`, `PasswordService`, `EmailVerificationService` | notification (emails) |
 | **access** | `roles`, `permissions`, `role_permissions`, `platform_user_roles`, `support_access_grants` | `AuthorizationService.can(principal, permission, resource?)`, `RoleService` | membership |
 | **institution** | `institutions`, `institution_applications`, `institution_documents`, `institution_campuses`, `institution_settings`, `institution_domains`, `grading_scales` | `ApplicationService.submit/review/approve/reject`, `InstitutionService.activate/suspend/reactivate`, `ProvisioningService`, `InstitutionSettingsService` | identity, membership, subscription, files, notification |
@@ -400,7 +400,7 @@ Every job payload carries `institutionId` (or `null` for platform jobs) and `req
 | Rate-limit counters | `rl:{scope}:{key}` | window | Expiry |
 | Launch tokens (student portal to player hand-off) | `launch:{tokenHash}` | 60 s | Consumed atomically with `GETDEL` |
 
-Rules: keys for tenant data always start with `t:{institutionId}:`. Answer keys, grading data, answers and results are never cached in Redis. A cache miss always falls back to PostgreSQL; a Redis outage degrades performance but not correctness, except for launch tokens and rate limits, which fail closed (the student retries the launch from the portal).
+Rules: keys for tenant data always start with `t:{institutionId}:`. Answer keys, grading data, answers and results are never cached in Redis. A cache miss always falls back to PostgreSQL; a Redis outage degrades performance but not correctness. Launch tokens and rate limits on sign-in endpoints fail closed (the student retries the launch from the portal); rate limits on answer saves fail open with an alert, so candidates can always save (see [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#96-rate-limiting)).
 
 ---
 

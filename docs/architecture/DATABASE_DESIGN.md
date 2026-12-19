@@ -573,7 +573,7 @@ Triggers (section 7): once `status <> 'DRAFT'`, only `status` (PUBLISHED to RETI
 | Column | Type | Notes |
 |---|---|---|
 | id, institution_id | uuid | |
-| exam_version_id | uuid | composite FK; must be PUBLISHED (trigger) |
+| exam_version_id | uuid | composite FK. Sittings can be created on a DRAFT version (the builder's Schedule step) and stay inert until it is published; assignments require a PUBLISHED version (trigger on `exam_assignments`). Revisions copy sittings forward as drafts. |
 | label | text | "Main sitting", "Section B", "Make-up" |
 | window_opens_at, window_closes_at | timestamptz | CK `window_closes_at > window_opens_at` |
 | campus_id | uuid NULL | |
@@ -597,6 +597,8 @@ IX `(institution_id, window_opens_at)`, `(institution_id, exam_version_id)`. Rul
 | display_name | text | |
 | email | citext NULL | Optional for exam-only candidates |
 | external_ref | text NULL | Institution's own ID; PIX UK `(institution_id, external_ref)` |
+| verification_pin_hash | bytea NULL | Optional personal PIN for shared-link sign-in (HMAC with the credential pepper), set when the institution enables PIN verification |
+| verification_pin_key_id | text NULL | Pepper version of the PIN hash |
 | status | enum `ACTIVE, DISABLED` | |
 | created_by_membership_id, created_at, updated_at, version | | |
 
