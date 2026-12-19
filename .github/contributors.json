@@ -1,0 +1,26 @@
+{
+  "description": "Ordered commit queue. Every commit is authored and committed by the next contributor in this list; after the last one the queue starts again at the first. scripts/commit.sh, scripts/push.sh, scripts/whose-turn.sh and the hooks in .githooks read this file. Commit name = GitHub login.",
+  "contributors": [
+    {
+      "login": "semrehilina-lang",
+      "name": "semrehilina-lang",
+      "email": "semrehilina@gmail.com",
+      "sshAlias": "github-semrehilina-lang",
+      "remote": "origin"
+    },
+    {
+      "login": "ruhamagetu04-star",
+      "name": "ruhamagetu04-star",
+      "email": "ruhamagetu04@gmail.com",
+      "sshAlias": "github-ruhamagetu04-star",
+      "remote": "ruhamagetu04-star"
+    },
+    {
+      "login": "fekadubetelhem67-oss",
+      "name": "fekadubetelhem67-oss",
+      "email": "fekadubetelhem67@gmail.com",
+      "sshAlias": "github-fekadubetelhem67-oss",
+      "remote": "fekadubetelhem67-oss"
+    }
+  ]
+}

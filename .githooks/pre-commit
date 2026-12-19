@@ -1,0 +1,39 @@
+#!/bin/sh
+# pre-commit: contributor identity check, secret scan, then lint-staged.
+# Enabled with: git config core.hooksPath .githooks
+set -eu
+
+ROOT=$(git rev-parse --show-toplevel)
+. "$ROOT/scripts/lib/contributors.sh"
+. "$ROOT/scripts/lib/secret-scan.sh"
+
+load_contributors
+
+refuse() {
+  printf 'pre-commit: %s\nCommit with scripts/commit.sh "<type>: <message>" so the queue picks the contributor.\n' "$*" >&2
+  exit 1
+}
+
+# 1. Identity: author and committer must both be a listed contributor.
+for role in AUTHOR COMMITTER; do
+  ident=$(git var "GIT_${role}_IDENT" 2>/dev/null) || refuse "no $(printf '%s' "$role" | tr 'A-Z' 'a-z') identity is set."
+  email=$(ident_email "$ident")
+  name=$(ident_name "$ident")
+  who=$(find_by_email "$email")
+  [ -n "$who" ] || refuse "$(printf '%s' "$role" | tr 'A-Z' 'a-z') email <$email> is not in .github/contributors.json."
+  [ "$name" = "$(field "$who" 2)" ] ||
+    refuse "$(printf '%s' "$role" | tr 'A-Z' 'a-z') name '$name' does not match '$(field "$who" 2)' for <$email>."
+done
+
+# 2. Secrets.
+scan_staged || refuse "the staged changes contain secret-looking files or content (listed above)."
+
+# 3. lint-staged ------------------------------------------------------------
+# >>> LINT-STAGED: enable once package.json and lint-staged exist (Phase 0b). >>>
+# if [ -f "$ROOT/package.json" ]; then
+#   pnpm exec lint-staged
+# fi
+# <<< LINT-STAGED <<<
+# ---------------------------------------------------------------------------
+
+exit 0

@@ -1,0 +1,43 @@
+#!/bin/sh
+# commit-msg: the first line must be a Conventional Commit header.
+# Allowed types: feat fix docs chore test refactor ci build perf style
+# Git's own merge messages ("Merge branch ...", "Merge pull request ...") are
+# accepted so that merging main into a phase branch keeps working.
+# Co-authored-by trailers are accepted only for listed contributors.
+set -eu
+
+ROOT=$(git rev-parse --show-toplevel)
+. "$ROOT/scripts/lib/contributors.sh"
+
+header=$(grep -v '^#' "$1" | sed -n '/[^[:space:]]/{p;q;}' | tr -d '\r')
+
+case "$header" in
+  "Merge branch "* | "Merge pull request "* | "Merge remote-tracking branch "* | "Merge tag "*) exit 0 ;;
+esac
+
+if ! is_conventional "$header"; then
+  printf 'commit-msg: not a Conventional Commit: "%s"\n' "$header" >&2
+  printf 'Use <type>: <message> or <type>(<scope>): <message>, type one of: %s\n' "$(printf '%s' "$CC_TYPES" | tr '|' ' ')" >&2
+  exit 1
+fi
+
+if [ "${#header}" -gt 100 ]; then
+  printf 'commit-msg: the first line is %s characters; keep it to 100 or fewer.\n' "${#header}" >&2
+  exit 1
+fi
+
+# Co-authors: every "Co-authored-by:" trailer (any letter case) must name an
+# email listed in .github/contributors.json.
+coauthors=$(grep -v '^#' "$1" | tr -d '\r' | grep -i '^[[:space:]]*co-authored-by:' || true)
+if [ -n "$coauthors" ]; then
+  load_contributors
+  printf '%s\n' "$coauthors" | while IFS= read -r trailer; do
+    email=$(ident_email "$trailer")
+    if [ -z "$email" ] || [ -z "$(find_by_email "$email")" ]; then
+      printf 'commit-msg: co-author <%s> is not in .github/contributors.json. Remove that Co-authored-by line.\n' "$email" >&2
+      exit 1
+    fi
+  done || exit 1
+fi
+
+exit 0
