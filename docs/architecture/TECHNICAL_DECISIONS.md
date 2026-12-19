@@ -1,0 +1,332 @@
+# Technical Decisions
+
+This file is the project's decision log. Every significant decision is recorded here as an Architecture Decision Record (ADR), in the same pull request as the change it governs.
+
+## How to use this file
+
+- **New ADR:** append it with the next number. Never renumber.
+- **Status:** `Proposed` (under review), `Accepted`, `Superseded by ADR-NNN`, `Rejected`, `Deprecated`.
+- **Changing a decision:** add a new ADR that supersedes the old one, and update the old one's status line only. The reasoning of past decisions stays readable.
+- **Stack changes:** any change to the stack listed in [../../AGENTS.md](../../AGENTS.md) requires an ADR here first.
+
+Template:
+
+```markdown
+## ADR-NNN: Title
+
+- Status: Proposed | Accepted | Superseded by ADR-NNN
+- Date: YYYY-MM-DD
+- Context: the problem and the forces at play
+- Decision: what we do
+- Alternatives considered: what else, and why not
+- Consequences: what becomes easier, harder, or must be watched
+```
+
+All ADRs below are `Proposed` as part of Phase 0a and become `Accepted` when the Phase 0a pull request is approved.
+
+## Index
+
+| ADR | Title | Status |
+|---|---|---|
+| 001 | Modular monolith | Proposed |
+| 002 | pnpm workspaces and Turborepo | Proposed |
+| 003 | Three separately deployable Next.js frontends | Proposed |
+| 004 | NestJS API and a worker that reuses the API's modules | Proposed |
+| 005 | PostgreSQL 16 with Prisma and raw SQL migrations | Proposed |
+| 006 | Tenant isolation with RLS, transaction-local settings and composite foreign keys | Proposed |
+| 007 | Application-generated UUIDv7 primary keys | Proposed |
+| 008 | Server-side sessions instead of JWTs or an external identity provider | Proposed |
+| 009 | Same-origin API through Nginx, one host-only cookie per app | Proposed |
+| 010 | Launch tokens to hand off from the Student Portal to the Exam Player | Proposed |
+| 011 | HMAC-SHA256 with a server pepper for exam credentials | Proposed |
+| 012 | Zod contracts as the single source of API shapes | Proposed |
+| 013 | Transactional outbox and BullMQ for side effects | Proposed |
+| 014 | REST for answer saves, Socket.IO only for push | Proposed |
+| 015 | Auto-submission by delayed jobs plus a database sweeper | Proposed |
+| 016 | A question version on every save; answer keys in their own table | Proposed |
+| 017 | Draft and published exam versions enforced by database triggers | Proposed |
+| 018 | Derived "scheduled, active, completed" exam states | Proposed |
+| 019 | HMAC-signed submission receipts | Proposed |
+| 020 | Rich text stored as structured JSON | Proposed |
+| 021 | Malware scanning of uploads with ClamAV | Proposed |
+| 022 | Partition only audit logs and attempt events at first | Proposed |
+| 023 | Audit logs in PostgreSQL, written in the same transaction | Proposed |
+| 024 | One candidate model for registered students and exam-only candidates | Proposed |
+| 025 | Configurable organizational unit types with an adjacency-list tree | Proposed |
+| 026 | PostgreSQL enum types for status fields | Proposed |
+| 027 | No tenant data access for platform admins without break-glass approval | Proposed |
+| 028 | Integration tests against real PostgreSQL as the runtime role | Proposed |
+| 029 | Observability with OpenTelemetry, Prometheus, Grafana and Sentry | Proposed |
+| 030 | TypeScript for local nodes unless a spike proves Go necessary | Proposed |
+
+---
+
+## ADR-001: Modular monolith
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: The product has many domains (institutions, academics, exams, delivery, grading) that must change together during early development, run in strongly consistent transactions (publishing, submission, grading), and be operated by a small team.
+- Decision: One NestJS application (`apps/api`) organized as modules with explicit table ownership and public service interfaces, plus one worker process. Module boundaries are enforced by lint rules. See [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md#5-backend-modules).
+- Alternatives considered: Microservices (independent scaling and deploys, but distributed transactions, network failure modes and operational cost far beyond current needs); a single unstructured application (fast at first, unmaintainable later).
+- Consequences: Simple deployment and transactions. Discipline is needed to keep boundaries; the lint rules and code review carry that. A module can be extracted later if a measured need appears, because it already owns its tables and exposes services.
+
+## ADR-002: pnpm workspaces and Turborepo
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Five apps and four shared packages need shared types, consistent tooling and fast CI.
+- Decision: pnpm workspaces for dependency management (strict, disk-efficient, reliable lockfile) and Turborepo for task orchestration and caching.
+- Alternatives considered: npm or Yarn workspaces (looser hoisting, slower); Nx (more features, more configuration and conventions than needed).
+- Consequences: One repository, one lockfile, one CI. Remote caching can be added later.
+
+## ADR-003: Three separately deployable Next.js frontends
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Management, student and exam-taking experiences have different users, security needs and performance budgets. The exam player must stay small and isolated.
+- Decision: `apps/management`, `apps/student`, `apps/exam-player`, all Next.js App Router, sharing `packages/ui` and `packages/contracts`, each on its own host with its own session cookie and CSP.
+- Alternatives considered: One Next.js app with route groups (simpler builds, but one bundle graph, one origin and one cookie jar for very different trust levels); a non-Next SPA for the player (smaller, but a second frontend stack).
+- Consequences: Three deploy targets. Code is shared through packages, not duplicated. The player can be frozen during exam periods.
+
+## ADR-004: NestJS API and a worker that reuses the API's modules
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Background jobs (grading, auto-submission, imports, reports) must use exactly the same business rules as the API. The stack names a separate `apps/worker`.
+- Decision: `apps/api` exposes its module classes through a workspace package entry (`@oes/api`). `apps/worker` is a thin NestJS application that imports those modules and registers BullMQ processors. Business logic exists once.
+- Alternatives considered: A single process with a worker mode flag (simplest, but deviates from the agreed app layout); a separate `packages/domain` package holding all modules (clean, but moves the API's core out of the API and complicates Nest module wiring).
+- Consequences: The worker is built from the same source as the API and deployed separately. Processors must not contain business rules beyond orchestration.
+
+## ADR-005: PostgreSQL 16 with Prisma and raw SQL migrations
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: The data is relational, integrity-critical and needs RLS, triggers, exclusion constraints, partial indexes and partitioning.
+- Decision: PostgreSQL 16 as the source of truth. Prisma for schema, migrations and typed queries. Raw SQL inside Prisma migrations for everything Prisma does not model (RLS, triggers, exclusion constraints, `NULLS NOT DISTINCT` indexes, partitions, grants).
+- Alternatives considered: Drizzle or Kysely (closer to SQL, but Prisma is the stated stack and well known to the team); TypeORM (weaker typing, known migration issues).
+- Consequences: Typed data access with real database guarantees. Raw SQL migrations must be reviewed carefully; CI checks RLS coverage and runs migrations on a fresh database.
+
+## ADR-006: Tenant isolation with RLS, transaction-local settings and composite foreign keys
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Cross-tenant leaks are the most damaging failure for a multi-tenant exam platform. Application checks alone fail when one query forgets a filter.
+- Decision: Shared schema with `institution_id` on every tenant table; RLS with `FORCE ROW LEVEL SECURITY`; the API sets `app.institution_id` with `set_config(..., true)` at the start of every transaction from the server-resolved membership; composite `(institution_id, id)` foreign keys; four `SECURITY DEFINER` resolver functions for pre-tenant lookups. See [DATABASE_DESIGN.md](DATABASE_DESIGN.md#3-tenant-isolation-in-the-database).
+- Alternatives considered: Schema per tenant (strong isolation, but migrations and connection pooling across hundreds of schemas are painful); database per tenant (strongest, operationally expensive at this stage); application-only filtering (single point of failure).
+- Consequences: Defense in depth with fail-closed behaviour. Every data access must go through the tenant transaction helper; RLS adds a small query cost; tests must connect as the runtime role to be meaningful.
+
+## ADR-007: Application-generated UUIDv7 primary keys
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: IDs appear in URLs and must not reveal counts; inserts at exam scale need index locality. PostgreSQL 16 has no built-in UUIDv7.
+- Decision: UUIDv7 generated in the application for every primary key.
+- Alternatives considered: Bigint sequences (compact, but enumerable and awkward across tenants and future nodes); UUIDv4 (random index writes); generating v7 in a SQL function (possible, but keeping it in one place in TypeScript is simpler).
+- Consequences: Time-ordered, globally unique IDs, usable by local nodes in Phase 7. IDs are not secrets; access is always checked.
+
+## ADR-008: Server-side sessions instead of JWTs or an external identity provider
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: We need instant revocation, per-app session audiences, step-up MFA and a small attack surface.
+- Decision: Opaque 256-bit tokens in host-only `HttpOnly` cookies, stored hashed in PostgreSQL and cached briefly in Redis. Authentication, MFA and sessions are implemented in the identity module with standard libraries (Argon2id, TOTP).
+- Alternatives considered: JWT access and refresh tokens (stateless, but revocation is hard and tokens leak into logs and storage); Keycloak or another identity server (feature-rich, but another critical service to run and integrate before Phase 6). Enterprise SSO (SAML or OpenID Connect) is added per institution in Phase 6 on top of these sessions.
+- Consequences: Revocation takes effect within one request. The identity module must be carefully tested (it is in the mandatory categories).
+
+## ADR-009: Same-origin API through Nginx, one host-only cookie per app
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Three frontends call one API. Cross-origin calls need CORS and looser cookies; shared cookies across apps would mix trust levels.
+- Decision: Nginx routes `/api` and `/socket.io` on each app host to the API. Each app has its own `__Host-` cookie; the API accepts only the cookie type for the audience that Nginx maps from the host.
+- Alternatives considered: A separate `api.<domain>` with CORS and domain-wide cookies (simpler routing, weaker isolation, CORS configuration risk).
+- Consequences: CORS stays closed; cookies never cross apps. Local development needs Nginx (included in Docker Compose).
+
+## ADR-010: Launch tokens to hand off from the Student Portal to the Exam Player
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Registered students sign in on the Student Portal but take exams in the Exam Player on another host with its own cookie.
+- Decision: The portal requests a 60-second, single-use launch token bound to the user session and assignment, stored hashed in Redis and consumed atomically. The player exchanges it for a candidate session. The token travels in the URL fragment so it is not sent to servers or logs.
+- Alternatives considered: Sharing the portal session with the player (breaks isolation); a second login in the player (worse experience).
+- Consequences: Redis holds a short-lived coordination value. If Redis is down, launching fails closed and the student retries; no data is lost.
+
+## ADR-011: HMAC-SHA256 with a server pepper for exam credentials
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Individual credentials and access codes must be hashed at rest. Hundreds of candidates sign in within minutes. The secrets are machine-generated with high entropy, unlike user passwords.
+- Decision: Credentials are a public lookup ID plus a 60-bit secret; the server stores `HMAC-SHA256(pepper[key_id], secret)` and compares in constant time. The pepper lives in the secret store, versioned for rotation. Rate limits per lookup ID make online guessing useless.
+- Alternatives considered: Argon2id (right for low-entropy passwords; unnecessary cost for 60-bit random secrets at sign-in peaks); storing secrets encrypted (allows retrieval, which we do not want).
+- Consequences: Fast verification at peak load. A database leak alone does not reveal credentials; a database plus pepper leak would allow offline guessing, which is why credentials also expire quickly. Node packages in Phase 7 use Argon2id verifiers instead (see [HYBRID_DEPLOYMENT_DESIGN.md](HYBRID_DEPLOYMENT_DESIGN.md#73-credential-verifiers)).
+
+## ADR-012: Zod contracts as the single source of API shapes
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Three frontends, an API and a worker must agree on shapes; validation must happen on the server.
+- Decision: All request and response shapes are Zod schemas in `packages/contracts`, together with endpoint metadata (method, path, permission). The API validates input and serializes output through them; OpenAPI 3.1 is generated; frontends import types and schemas.
+- Alternatives considered: Class-validator DTOs with Swagger decorators (duplicated types on the frontend); OpenAPI-first with code generation (more tooling, weaker runtime validation story in TypeScript).
+- Consequences: One definition per shape. Output stripping prevents accidental field leaks. Contract changes are reviewed like code.
+
+## ADR-013: Transactional outbox and BullMQ for side effects
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Emails, grading jobs, deadline jobs and real-time pushes must happen if and only if the business change committed.
+- Decision: Services insert `outbox_events` in the same transaction; a relay in the worker dispatches them to BullMQ queues or Socket.IO. Consumers are idempotent.
+- Alternatives considered: Enqueueing directly after commit (lost on crash between commit and enqueue); Kafka or another broker (more infrastructure than needed).
+- Consequences: At-least-once delivery with simple infrastructure. Consumers must tolerate duplicates.
+
+## ADR-014: REST for answer saves, Socket.IO only for push
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Answer saving must be reliable, idempotent, observable and rate-limited. Live updates (timer changes, monitoring) need push.
+- Decision: Saves are idempotent REST calls with mutation IDs and revisions. Socket.IO (with the Redis adapter) carries server-to-client messages and dashboard updates only.
+- Alternatives considered: Saving over WebSocket messages (fewer round trips, but custom acknowledgements, harder retries, tracing and load balancing).
+- Consequences: Standard HTTP tooling for the critical path. Slightly more overhead per save, measured in load tests.
+
+## ADR-015: Auto-submission by delayed jobs plus a database sweeper
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Attempts must be submitted at their deadline even when the browser is gone, and Redis is not authoritative.
+- Decision: A delayed BullMQ job per attempt for punctuality, plus a sweeper every minute that submits any overdue attempt found in PostgreSQL. Both call the same idempotent submission service.
+- Alternatives considered: Jobs only (lost jobs leave attempts open); sweeper only (up to a minute late for everyone).
+- Consequences: Punctual in normal operation, correct in failure. The sweeper uses an advisory lock so only one instance runs.
+
+## ADR-016: A question version on every save; answer keys in their own table
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Published exams must never change when a teacher edits a question; answer keys must never reach candidates.
+- Decision: Every save creates an immutable `question_versions` row (deduplicated by content hash). Correctness lives only in `question_answer_keys`, which candidate-facing code never reads.
+- Alternatives considered: Editable drafts with explicit "finalize" (fewer versions, but more states and mistakes); keys inside options (`is_correct`) (convenient, easy to leak through a careless query).
+- Consequences: More rows, all small. Leaking keys requires deliberately joining a separate table, which the delivery projection never does and tests check.
+
+## ADR-017: Draft and published exam versions enforced by database triggers
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: "Published exam versions are immutable" must hold even against bugs and manual SQL.
+- Decision: An exam has at most one `DRAFT` version; publishing turns it into an immutable `PUBLISHED` version. Triggers block changes to published versions and their sections, items and policies. Changes go through controlled revisions (new version). Attempts reference the exact version.
+- Alternatives considered: Snapshotting published content into JSON (simple reads, but loses relational integrity and duplicates question data); application-only checks.
+- Consequences: The database guarantees immutability. Fixing a wrong key after publication uses grading corrections, not edits.
+
+## ADR-018: Derived "scheduled, active, completed" exam states
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: The specification lists draft, published, scheduled, active, completed and archived. Storing time-based states requires jobs to flip them and can go stale.
+- Decision: Store only `DRAFT`, `PUBLISHED`, `ARCHIVED`, `CANCELLED`. Compute "Scheduled", "Active" and "Completed" from sittings and server time when reading.
+- Alternatives considered: Stored states updated by scheduled jobs (can drift, extra writes).
+- Consequences: Always correct; queries for "active now" use indexed window columns.
+
+## ADR-019: HMAC-signed submission receipts
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Receipts must be verifiable and tamper-evident.
+- Decision: The receipt payload includes a SHA-256 digest of the final answers and is signed with HMAC-SHA256 under a versioned server key. Verification is an API operation available to staff and the candidate.
+- Alternatives considered: Public-key signatures (third parties could verify offline, but key management is heavier and no such third party exists yet).
+- Consequences: Simple and strong within the platform. Can move to Ed25519 later (keys are versioned) if offline verification becomes a requirement.
+
+## ADR-020: Rich text stored as structured JSON
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Question stems, options, instructions and feedback need formatting, images and math, without XSS risk.
+- Decision: Store a ProseMirror-style JSON document validated against a node whitelist; render it with React components in all apps; math via KaTeX in strict mode.
+- Alternatives considered: Sanitized HTML (sanitizer bypasses are a recurring vulnerability class); Markdown (weaker structure for tables and media).
+- Consequences: Safe rendering and a portable format. Import from Word or HTML needs converters (Phase 3 scope decision).
+
+## ADR-021: Malware scanning of uploads with ClamAV
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Institution documents and attachments are uploaded by external parties and later opened by staff on their own computers.
+- Decision: Uploaded files stay unavailable until the worker has sniffed their type, re-encoded images and scanned them with a ClamAV container.
+- Alternatives considered: No scanning (unacceptable for documents opened by Super Admins); a commercial scanning API (sends files to a third party).
+- Consequences: One more container (documented reason: untrusted files reach staff). Uploads become available a few seconds after upload.
+
+## ADR-022: Partition only audit logs and attempt events at first
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Some tables grow fast; partitioning complicates unique constraints and foreign keys.
+- Decision: Monthly range partitions for `audit_logs` and `attempt_events` (append-only, time-queried, retention by age). Other tables stay unpartitioned until measurements say otherwise.
+- Alternatives considered: Partition everything large up front (complexity without evidence); partition nothing (painful retention later for the two fastest-growing tables).
+- Consequences: Cheap retention for the two largest tables; revisit with load-test and production numbers.
+
+## ADR-023: Audit logs in PostgreSQL, written in the same transaction
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Every privileged or state-changing action needs an audit record that cannot be lost or skipped.
+- Decision: `AuditWriter` inserts into `audit_logs` within the business transaction. The runtime role can only insert and read. Partitions are exported and hashed for archival.
+- Alternatives considered: Logging pipeline or external audit service (can lose events on failure, eventual consistency); hash-chained rows (stronger tamper evidence, but serializes writes per tenant).
+- Consequences: No action without its audit row. Hash chaining can be added on exported partitions without affecting write throughput.
+
+## ADR-024: One candidate model for registered students and exam-only candidates
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Product decision: both access methods share one exam engine, grading and results system.
+- Decision: `exam_candidates` represents both kinds; registered students link to their student profile. Assignments, attempts, results and receipts reference candidates only.
+- Alternatives considered: Separate guest tables and flows (duplicated engine logic, explicitly ruled out).
+- Consequences: One code path for delivery and grading. Candidate sign-in has several methods but always produces the same candidate session.
+
+## ADR-025: Configurable organizational unit types with an adjacency-list tree
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Schools and universities use different hierarchies; nothing may hardcode "grade" or "department".
+- Decision: Institutions define unit types and allowed parent types; units form a tree with `parent_id`, depth limit 8, validated by triggers; subtree queries use recursive CTEs.
+- Alternatives considered: `ltree` paths or closure tables (faster deep queries, more maintenance; trees here have hundreds of nodes at most); fixed hierarchy levels (ruled out by product decision).
+- Consequences: Any structure fits. Revisit only if subtree queries show up in slow query logs.
+
+## ADR-026: PostgreSQL enum types for status fields
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Status fields drive state machines and must be validated.
+- Decision: Prisma enums mapped to PostgreSQL enum types. Values may be added; never removed or renamed in place (a new value plus a data migration instead).
+- Alternatives considered: Text with check constraints (easier to change, weaker typing in Prisma).
+- Consequences: Strong typing end to end; adding values needs a migration.
+
+## ADR-027: No tenant data access for platform admins without break-glass approval
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Institutions entrust exam content and student data to the platform. A compromised or careless platform account should not expose them.
+- Decision: Platform roles carry no institution permissions. Support access to tenant data requires a time-limited, read-only grant approved by an Institution Admin (or a second Super Admin in an emergency, with notification), fully audited and visible to the institution.
+- Alternatives considered: Super Admin can see everything (simpler support, higher trust demand and blast radius).
+- Consequences: Support workflows are slower; trust and compliance posture are stronger.
+
+## ADR-028: Integration tests against real PostgreSQL as the runtime role
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: RLS, triggers, constraints and concurrency cannot be verified with mocks or SQLite.
+- Decision: Vitest integration tests start PostgreSQL 16 and Redis with Testcontainers, apply all migrations, and connect as `app_runtime`. Every suite seeds two institutions.
+- Alternatives considered: Mocked repositories (miss the most important failures); a shared test database (flaky, order-dependent).
+- Consequences: Slower than unit tests but meaningful. CI runs them on every commit; Docker is required locally.
+
+## ADR-029: Observability with OpenTelemetry, Prometheus, Grafana and Sentry
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Exam-day problems must be visible within seconds and traceable across API, worker and jobs.
+- Decision: OpenTelemetry traces (propagated into jobs), Prometheus metrics, Grafana dashboards and alerts, Sentry for errors with personal data scrubbing.
+- Alternatives considered: A single commercial APM (simpler, vendor lock-in and data sharing).
+- Consequences: Several components to run; standard and portable. Logs never contain answers, keys or secrets.
+
+## ADR-030: TypeScript for local nodes unless a spike proves Go necessary
+
+- Status: Proposed
+- Date: 2026-12-19
+- Context: Phase 7 local nodes need the same delivery rules as the cloud. The specification allows Go if justified.
+- Decision: Default to TypeScript, reusing delivery-core and the Exam Player build. Run a Phase 7 spike against target node hardware; adopt Go only if TypeScript misses the targets and the cost of maintaining rules in two languages is justified, recorded in a new ADR.
+- Alternatives considered: Go from the start (small binaries, low memory; duplicated delivery logic).
+- Consequences: One implementation of delivery rules unless evidence says otherwise.
