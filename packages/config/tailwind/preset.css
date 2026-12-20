@@ -3,6 +3,9 @@
  * @oes/ui/tokens.css) to Tailwind theme values. The default Tailwind palette is removed so
  * app code can only use the design tokens; raw hex values are banned by lint.
  */
+/* `dark:` follows the theme class, not the OS setting (the theme switcher decides). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --color-*: initial;
   --font-*: initial;

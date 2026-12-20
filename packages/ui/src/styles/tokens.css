@@ -1,8 +1,10 @@
 /*
  * Classic design tokens (AGENTS.md). This file is the only place raw colour values live.
- * Light is the default; the `dark` class on <html> switches to the dark theme.
+ * Light is the default; the `dark` class on <html> switches to the dark theme. The `light`
+ * and `dark` classes also scope a theme to one element (the design-system page shows both).
  */
-:root {
+:root,
+.light {
   color-scheme: light;
   --background: #f1eadc;
   --surface: #faf6ee;

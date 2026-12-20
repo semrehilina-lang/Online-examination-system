@@ -10,7 +10,8 @@
     ".": "./src/index.ts",
     "./shells": "./src/shells/index.ts",
     "./styles.css": "./src/styles/styles.css",
-    "./tokens.css": "./src/styles/tokens.css"
+    "./tokens.css": "./src/styles/tokens.css",
+    "./showcase": "./src/showcase/design-system-showcase.tsx"
   },
   "scripts": {
     "lint": "eslint .",
