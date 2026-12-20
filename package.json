@@ -18,11 +18,14 @@
     "check:no-hex": "node scripts/check-no-hex.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "commit": "sh scripts/commit.sh"
+    "commit": "sh scripts/commit.sh",
+    "typecheck:e2e": "tsc -p e2e"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
+    "@oes/config": "workspace:*",
     "@playwright/test": "1.66.1",
+    "@types/node": "^22",
     "lint-staged": "17.7.1",
     "prettier": "3.10.3",
     "turbo": "2.11.17",

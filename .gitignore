@@ -47,7 +47,6 @@ id_ed25519*
 coverage/
 .nyc_output/
 test-results/
-playwright-report/
 blob-report/
 playwright/.cache/
 
@@ -78,3 +77,5 @@ apps/*/public/mockServiceWorker.js
 
 # Playwright screenshots produced by local runs
 e2e/.screenshots/
+e2e/.results/
+playwright-report/
