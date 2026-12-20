@@ -49,7 +49,7 @@ flowchart LR
   end
 
   subgraph Edge
-    NGX["Nginx<br/>TLS, routing, rate limits"]
+    NGX["Vercel edge (production) / Nginx (local)<br/>TLS, CDN, /api rewrites"]
   end
 
   subgraph Frontends
@@ -85,6 +85,8 @@ flowchart LR
   MP --> API
   SP --> API
   EP --> API
+  EP -. "Socket.IO (wss://api.)" .-> API
+  MP -. "Socket.IO" .-> API
   API --> PG
   API --> RD
   API --> S3
@@ -103,7 +105,7 @@ flowchart LR
 | `apps/management` (Next.js App Router) | Super Admin, Institution Admin, Institution Staff, Teacher, Supervisor (future), institution applicants | `manage.<domain>` | Platform administration, institution onboarding and review, institution administration, academic setup, question banks, exam builder, distribution, monitoring, grading, results, reports, audit views. Public routes: login, institution application form, invitation acceptance, password reset. | Show one menu to every role; hold business rules; call the database. |
 | `apps/student` (Next.js) | Registered students | `my.<domain>` | Dashboard, upcoming and past exams, launching an exam into the Exam Player, published results, notifications, appeals. | Render exam questions; hold answer keys; decide eligibility. |
 | `apps/exam-player` (Next.js, minimal bundle) | Registered students (after launch), exam-only candidates | `exam.<domain>` | Candidate sign-in (credential or shared link + access code), instructions, questions, navigation, autosave, server-synced timer, connection indicator, submission, receipt. | Trust its own clock; store answers only locally; include management or student portal code; load third-party scripts. |
-| `apps/api` (NestJS modular monolith) | All frontends, Socket.IO clients | Same-origin path `/api` on each frontend host | All business logic, authorization, persistence, real-time gateway, OpenAPI. | Trust client-supplied institution IDs, roles, times or attempt state. |
+| `apps/api` (NestJS modular monolith) | All frontends, Socket.IO clients | `api.<domain>`. Browsers reach REST only through the `/api` rewrite on their own frontend host; Socket.IO connects to `api.<domain>` directly | All business logic, authorization, persistence, real-time gateway, OpenAPI. | Trust client-supplied institution IDs, roles, times or attempt state. |
 | `apps/worker` (NestJS + BullMQ) | Internal | None (no inbound HTTP except health/metrics on the private network) | Outbox relay, email, notifications, auto-submission, grading, imports, exports, reports, maintenance, usage metering. | Implement business rules of its own; it calls the same module services as the API. |
 
 ### 3.1 Why three frontends
@@ -114,13 +116,17 @@ flowchart LR
 
 ### 3.2 Same-origin API
 
-Nginx routes `https://<app-host>/api/*` and `https://<app-host>/socket.io/*` on each frontend host to the API service. Browsers therefore talk to the API on the same origin as the page they loaded:
+REST calls stay on the origin of the page that makes them (ADR-033, which supersedes ADR-009). In production, each Vercel project rewrites `https://<app-host>/api/*` to `https://api.<domain>/{aud}/api/*`; `{aud}` is fixed per project: `m` (management), `s` (student), `x` (exam player). Locally, Nginx performs the same rewrite. As a result:
 
-- no CORS configuration is needed (CORS stays closed);
-- cookies can be `__Host-` prefixed, host-only, `Secure`, `HttpOnly`, `SameSite=Lax`;
-- the API knows which app the request came from by the `Host` header mapping configured in Nginx (`X-App-Audience` set by Nginx, never by the client), and only accepts the session cookie type issued for that audience.
+- CORS stays closed for REST: the browser never calls `api.<domain>` for REST.
+- Cookies stay `__Host-` prefixed, host-only, `Secure`, `HttpOnly`, `SameSite=Lax`. The browser sends the app's own cookie to its own host. The rewrite is a server-side proxy that forwards the `Cookie` header unchanged. The API's `Set-Cookie`, which has no `Domain` attribute, comes back through the proxy and is stored for the app host.
+- The API knows the audience from the path prefix. Under each prefix it reads only that audience's cookie, accepts only sessions whose stored audience matches, and mounts only that audience's routes. The prefix is a selector checked against the server-side session record, not a trusted claim.
+- The rewrite adds an `X-Edge-Secret` header, which overwrites any client value. REST prefixes refuse requests without it (`404`), so direct calls to `api.<domain>` from the internet reach only Socket.IO and the health endpoint. The secret is defence in depth; it never decides the audience.
+- The CSRF `Origin` check compares the browser's `Origin` with the configured origin of the prefix's audience.
 
-Next.js server components and route handlers call the API over the private network (`API_INTERNAL_URL`) and forward the incoming cookie and request ID. They never talk to PostgreSQL or Redis directly.
+Next.js server components and route handlers call `https://api.<domain>/{aud}/api/*` (`API_URL`, a server-only variable) with the edge secret, and forward the incoming cookie and request ID. They hold no business logic and never talk to PostgreSQL or Redis. Vercel Functions are used only for rendering and forwarding.
+
+Socket.IO does not go through the rewrite: browsers connect to `wss://api.<domain>` with a single-use socket token (section 9, ADR-034).
 
 ---
 
@@ -145,7 +151,7 @@ Next.js server components and route handlers call the API over the private netwo
 │   └── config/              eslint, tsconfig, tailwind preset, vitest presets
 ├── infra/
 │   ├── docker/              Dockerfiles, docker-compose for local development
-│   ├── nginx/               Nginx configuration templates
+│   ├── nginx/               Nginx configuration for local development (mirrors the Vercel rewrites)
 │   └── observability/       OpenTelemetry collector, Prometheus, Grafana dashboards
 ├── tests/
 │   ├── e2e/                 Playwright journeys across apps
@@ -233,14 +239,14 @@ Every HTTP request passes the same ordered pipeline. Any step can end the reques
 sequenceDiagram
   autonumber
   participant B as Browser
-  participant N as Nginx
+  participant N as Edge (Vercel rewrite, Nginx locally)
   participant G as API guards
   participant S as Module service
   participant DB as PostgreSQL
 
-  B->>N: HTTPS request with session cookie
-  N->>G: Proxy with X-Request-Id and X-App-Audience
-  G->>G: Request context, security headers, body size limit
+  B->>N: HTTPS request to own origin /api with session cookie
+  N->>G: Proxy to api host /{aud}/api with cookie, X-Edge-Secret, X-Request-Id
+  G->>G: Edge secret check, audience from path prefix, request context, body size limit
   G->>G: Session guard resolves cookie to session (Redis cache, PostgreSQL fallback)
   G->>G: CSRF guard for mutations (token header and Origin check)
   G->>G: Rate limit guard
@@ -381,10 +387,13 @@ Every job payload carries `institutionId` (or `null` for platform jobs) and `req
 
 - Socket.IO runs inside the API process, with the Redis adapter so any API instance can deliver to any client.
 - Namespaces: `/exam` (candidate sessions: clock updates, pause/resume, warnings, forced submit), `/monitor` (staff with `exams.monitor` for a sitting), `/notify` (portal users: in-app notifications).
-- Authentication at handshake uses the same session cookie as REST. Authorization is re-checked when joining a room (`schedule:{id}` requires permission and resource access to that sitting).
+- Browsers connect directly to `wss://api.<domain>`, a separate origin, because the Vercel rewrite does not carry WebSockets (ADR-034).
+- Authentication at handshake uses a single-use socket token, never the session cookie. The app gets the token from `POST /api/v1/realtime/tokens` over its same-origin REST API. The token is 256-bit random, valid for 30 seconds, stored hashed in Redis, and bound to the session, audience, namespace and institution. The handshake checks the `Origin` allow-list, consumes the token atomically, and checks that the session is still valid and that its audience matches the namespace (`/exam` for the player, `/monitor` for management, `/notify` for management and student). The session is re-validated every 5 minutes; revoking it disconnects its sockets.
+- Authorization is re-checked when joining a room (`schedule:{id}` requires permission and resource access to that sitting).
 - Room names include the institution ID (`i:{institutionId}:schedule:{scheduleId}`), so a bug in room naming cannot cross tenants.
 - The server only broadcasts facts it has already committed. Client-reported events reach monitors only after the integrity module has validated and stored them, and they are labelled as client-reported.
-- Transport: WebSocket first with long-polling fallback. Nginx uses consistent hashing on the session cookie so long-polling requests stick to one instance.
+- Transport: WebSocket only; long-polling is disabled, because the container host's load balancer does not pin requests to an instance. Without WebSocket, the Exam Player still syncs its clock over REST every 60 seconds (and receives deadline changes that way), and monitoring dashboards refresh a REST snapshot every 15 seconds.
+- CORS on the API is open only for `/socket.io/*`, only for the three app origins, without credentials. REST paths send no CORS headers.
 - Answers are never saved over Socket.IO. Saving uses idempotent REST calls, which are simpler to retry, trace and rate-limit.
 
 ---
@@ -479,7 +488,8 @@ Errors use RFC 9457 problem details (`application/problem+json`):
 
 | Header | Direction | Purpose |
 |---|---|---|
-| `X-Request-Id` | both | Correlation; generated by Nginx if absent, echoed in responses and logs |
+| `X-Request-Id` | both | Correlation; generated by the API if absent, echoed in responses and logs |
+| `X-Edge-Secret` | request (edge to API only) | Added by the Vercel rewrite (Nginx locally); required on REST prefixes; never set by browsers |
 | `X-CSRF-Token` | request | Required on cookie-authenticated mutations |
 | `Idempotency-Key` | request | See 12.4 |
 | `If-Match` | request | Optimistic concurrency |
@@ -490,8 +500,8 @@ Errors use RFC 9457 problem details (`application/problem+json`):
 
 ## 13. Frontend architecture
 
-- **Next.js App Router** in all three apps, `output: "standalone"` for containers.
-- **Data fetching:** server components fetch initial data from the API over the private network with the user's cookie; client components use TanStack Query against same-origin `/api`. Query keys include the institution slug.
+- **Next.js App Router** in all three apps, built and deployed by Vercel (one project per app). Locally they run in watch mode behind Nginx.
+- **Data fetching:** server components fetch initial data from `API_URL` with the user's cookie and the edge secret; client components use TanStack Query against same-origin `/api`. Query keys include the institution slug.
 - **Forms:** React Hook Form with the contract's Zod schema (the same schema the API validates with), labels above fields, inline errors, disabled submit while pending, toast on success.
 - **State:** server state in TanStack Query only. Zustand only for UI state (sidebar, dialogs, Exam Player navigation and pending-save queue).
 - **Role-based navigation:** `/api/v1/me` returns the user's memberships and effective permissions per institution. Each app builds its navigation from permissions, so each role sees its own menu. Hiding a menu item is a convenience; the API enforces access regardless.
@@ -507,50 +517,59 @@ Errors use RFC 9457 problem details (`application/problem+json`):
 
 ### 14.1 Environments
 
-| Environment | Purpose | Data |
-|---|---|---|
-| Local | Developer machines via Docker Compose: PostgreSQL 16, Redis, MinIO, Mailpit, ClamAV, the five apps in watch mode | Synthetic seed only |
-| CI | GitHub Actions: lint, typecheck, unit, integration (Testcontainers PostgreSQL and Redis), build, E2E smoke, security scans | Ephemeral |
-| Staging | Production-like, deployed from `main` | Synthetic; never production data |
-| Production | Customer traffic | Real; backups, PITR |
+| Environment | Purpose | Hosting | Data |
+|---|---|---|---|
+| Local | Developer machines | Docker Compose: Nginx (doing the same `/api` rewrites as Vercel, plus `api.localhost` for Socket.IO), PostgreSQL 16, Redis, MinIO, Mailpit, ClamAV, and the five apps in watch mode. Unchanged by the hosting decision. | Synthetic seed only |
+| CI | Lint, typecheck, unit, integration, build, E2E smoke, security scans | GitHub Actions, with Testcontainers PostgreSQL and Redis | Ephemeral |
+| Preview | One per pull request, for review | Vercel preview deployments of the three apps, a Render preview environment for the API, worker and ClamAV, and a Neon branch of the staging database (synthetic data only). Vercel deployment protection is on. The socket CORS allow-list lists the exact preview origins. | Synthetic |
+| Staging | Production-like, deployed from `main` | Same providers and region as production, separate projects, accounts and secrets | Synthetic; never production data |
+| Production | Customer traffic | Vercel, Render, Neon, S3 in Frankfurt (ADR-032) | Real; point-in-time restore and independent backups |
+
+Local development and production differ only in routing. Locally Nginx does what the Vercel rewrites do (same `/{aud}/api` prefixes, same `X-Edge-Secret`), and `api.localhost` stands in for `api.<domain>`. The API, worker and frontends run the same code in both.
 
 ### 14.2 Production topology (initial)
 
 ```mermaid
 flowchart TB
-  U["Users"] --> LB["Nginx (2 instances)<br/>TLS 1.2+ / HSTS, rate limits, routing"]
-  LB --> MGMT["management (2+)"]
-  LB --> STU["student (2+)"]
-  LB --> PLY["exam-player (2+)"]
-  LB --> API["api (3+, stateless)"]
-  MGMT --> API
-  STU --> API
-  PLY --> API
-  API --> PGB["PgBouncer (transaction mode)"]
-  WRK["worker (2+)"] --> PGB
-  PGB --> PGP[("PostgreSQL 16 primary")]
-  PGP -. streaming replication .-> PGR[("PostgreSQL replica")]
-  PGP -. WAL archive .-> BK[("Backups: base + WAL, encrypted, off-site")]
-  API --> RDS[("Redis (persistence on, replica)")]
-  WRK --> RDS
-  API --> OBJ[("S3-compatible storage, private")]
-  WRK --> OBJ
-  API --> OTEL["OpenTelemetry collector"]
+  U["Browsers"] -->|"HTTPS pages and /api"| VC["Vercel (fra1)<br/>management, student, exam-player<br/>TLS, CDN, /api rewrite + X-Edge-Secret"]
+  U -->|"WSS Socket.IO, single-use token"| API
+  VC -->|"HTTPS /{aud}/api"| API
+  subgraph Render["Render, Frankfurt (private network)"]
+    API["api web service (2+)<br/>api.&lt;domain&gt;"]
+    WRK["worker background service (2+)<br/>sweeper, delayed jobs, outbox relay"]
+    AV["ClamAV private service"]
+    OTEL["OpenTelemetry collector private service"]
+    KV[("Render Key Value<br/>persistence on, noeviction")]
+  end
+  API --> KV
+  WRK --> KV
+  WRK --> AV
+  API -->|"TLS verify-full, pooled"| NEON[("Neon PostgreSQL 16<br/>eu-central-1, PITR")]
+  WRK -->|"TLS verify-full, pooled"| NEON
+  NEON -. "nightly logical dump" .-> BK[("Independent backup bucket<br/>separate account")]
+  API --> S3[("Amazon S3 eu-central-1<br/>private bucket")]
+  WRK --> S3
+  U -->|"signed URL GET/POST"| S3
+  API --> OTEL
   WRK --> OTEL
-  OTEL --> PROM["Prometheus"]
-  PROM --> GRAF["Grafana + alerting"]
+  OTEL --> PROM["Prometheus + Grafana"]
   API --> SEN["Sentry"]
+  VC --> SEN
 ```
 
-- All services run as Docker containers (non-root, read-only root filesystem, pinned image digests). The first production target is a small set of VMs or a managed container service in one region; the orchestration choice is recorded as an ADR in Phase 0b and does not change the application architecture.
-- PostgreSQL and Redis should be managed services where the chosen region offers them, for backups, failover and patching. Where they are self-hosted, the runbook in Phase 0b covers backup, PITR and failover drills.
-- The API and frontends are stateless and scale horizontally. The worker scales by queue; the deadline sweeper uses a PostgreSQL advisory lock so only one instance runs it at a time.
-- Deploys are rolling with health checks. Database migrations follow expand-and-contract so old and new API versions can run against the same schema during a deploy. Exam-critical deploys are blocked by a change freeze flag while large sittings are in progress.
+- **Frontends** deploy to Vercel, one project per app, with the functions region set to Frankfurt. Vercel Functions only render and forward; no business logic runs there (ADR-032).
+- **API and worker** run as long-running containers on Render in Frankfurt. The containers are non-root, have read-only root filesystems and use pinned image digests. Only paid instance types are used, so nothing sleeps. The worker runs continuously, because the deadline sweeper, delayed auto-submission jobs and the outbox relay depend on it. The sweeper takes a PostgreSQL advisory lock, so only one instance runs it at a time.
+- **ClamAV** runs as a private service next to the worker, with no public ingress, reached by the worker on the private network (ADR-021, ADR-032).
+- **PostgreSQL** is Neon in AWS `eu-central-1`, reached through its pooler in transaction mode with full TLS verification, with scale-to-zero disabled for production. Point-in-time restore comes from Neon, and a nightly logical dump goes to a backup bucket in a separate account, so recovery does not depend on one vendor. Restores are tested monthly (see [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#11-infrastructure-security)).
+- **Redis** is Render Key Value on the private network, with persistence on and `noeviction` for BullMQ.
+- **Object storage** is a private S3 bucket per environment. Browsers reach it only through signed URLs.
+- **Region:** Frankfurt is the nearest region that all four providers offer for East African users. It is confirmed in Phase 0b against the Q2 law before real data is stored.
+- **Deploys** are rolling with health checks. Database migrations follow expand-and-contract, so old and new API versions can run against the same schema during a deploy. A deploy that replaces API instances reconnects every socket, so exam-critical deploys are blocked by a change-freeze flag while large sittings are in progress.
 
 ### 14.3 Configuration and secrets
 
 - Configuration from environment variables, validated at startup with Zod; the process refuses to start on invalid config.
-- Secrets (database credentials, credential pepper, receipt signing key, MFA encryption key, SMTP, S3 keys) come from the deployment platform's secret store, never from images or git. `.env.example` files hold placeholders only.
+- Secrets (database credentials, credential pepper, receipt signing key, MFA encryption key, edge secret, SMTP, S3 keys) come from the platforms' secret stores (Render environment groups for the API and worker; Vercel server-only environment variables for the frontends, which hold only `API_URL` and the edge secret), never from images or git. Staging, preview and production use separate values. `.env.example` files hold placeholders only.
 - Frontends receive only an explicit allow-list of `NEXT_PUBLIC_*` values, none of them secret. CI scans built bundles for secret patterns.
 
 ---

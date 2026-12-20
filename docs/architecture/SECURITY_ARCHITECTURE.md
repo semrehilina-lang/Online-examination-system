@@ -31,39 +31,46 @@ flowchart LR
     B2["Student Portal in browser"]
     B3["Exam Player in browser"]
   end
-  subgraph Edge["Edge (TLS termination)"]
-    N["Nginx"]
+  subgraph Edge["Vercel (TLS termination, CDN)"]
+    V["Three app projects<br/>pages + /api rewrite<br/>adds X-Edge-Secret"]
   end
-  subgraph App["Trusted application zone (private network)"]
-    F["Next.js servers"]
-    A["API"]
+  subgraph App["Render, private network"]
+    A["API (public host api.&lt;domain&gt;)"]
     W["Worker"]
+    AV["ClamAV"]
+    R[("Render Key Value")]
   end
-  subgraph Data["Data zone (private network, no public ingress)"]
-    P[("PostgreSQL")]
-    R[("Redis")]
-    O[("Object storage")]
+  subgraph Data["Managed data (TLS, no anonymous access)"]
+    P[("Neon PostgreSQL")]
+    O[("S3 bucket, private")]
   end
   X["External services: SMTP, Sentry"]
 
-  B1 -->|HTTPS| N
-  B2 -->|HTTPS| N
-  B3 -->|HTTPS| N
+  B1 -->|HTTPS| V
+  B2 -->|HTTPS| V
+  B3 -->|HTTPS| V
+  B1 -->|"WSS + socket token"| A
+  B3 -->|"WSS + socket token"| A
   B3 -->|signed URL GET| O
-  N --> F
-  N --> A
-  F --> A
+  B1 -->|signed URL POST| O
+  V -->|"HTTPS /{aud}/api + edge secret"| A
   A --> P
   A --> R
   A --> O
   W --> P
   W --> R
   W --> O
+  W --> AV
   W --> X
   A --> X
 ```
 
-Everything that crosses from the left zone is untrusted input: bodies, headers, cookies, query strings, uploaded files, client-reported times and events. Object storage is reached by browsers only through short-lived signed URLs that the API issues after an access check.
+Everything that crosses from the left zone is untrusted input: bodies, headers, cookies, query strings, uploaded files, client-reported times and events, and socket messages. Two things matter about the edge:
+
+- **The API host is public.** It is the rewrite target and the Socket.IO endpoint, and the internet can reach it directly. Its REST prefixes require the edge secret, but the secret is defence in depth. Each request is still authorized by its server-side session, its audience binding and its permissions (ADR-033).
+- **The Vercel apps are not a trust boundary for business decisions.** They render pages and forward requests, and hold only `API_URL` and the edge secret.
+
+Object storage is reached by browsers only through short-lived signed URLs that the API issues after an access check. PostgreSQL is reached over TLS with full certificate verification from Render's outbound addresses only.
 
 ---
 
@@ -95,7 +102,7 @@ STRIDE summary of the main threats. "Residual" is the risk left after the contro
 | T18 | Upload malware or active content (SVG script, polyglots) | T, E | Purpose allow-lists (no SVG, no HTML); size limits; magic-byte sniffing; image re-encoding; malware scan before availability; downloads from the storage origin with `Content-Disposition: attachment` | Low |
 | T19 | Server-side request forgery | I | The server never fetches user-supplied URLs; imports read uploaded files only; future webhooks only through an allow-listed egress proxy | Low |
 | T20 | SQL injection | T, I | Prisma and parameterized tagged templates only; `$queryRawUnsafe` and string-built SQL banned by lint; runtime role without DDL | Low |
-| T21 | Overload at the start of a large sitting, or targeted DoS | D | Load-tested capacity with headroom; Nginx connection and request limits; per-route rate limits; cached immutable exam projection; staggered start option | Medium |
+| T21 | Overload at the start of a large sitting, or targeted DoS | D | Load-tested capacity with headroom; provider edge protection (Vercel and Render); per-route rate limits in the API; cached immutable exam projection; staggered start option | Medium |
 | T22 | Redis loss or compromise | D, T | Redis holds no authoritative data; password and private network; sessions fall back to PostgreSQL; deadline sweeper does not depend on Redis jobs | Low |
 | T23 | Compromised Super Admin account | E, I | MFA; no tenant data by default; break-glass requires another party's approval; actions visible in tenant audit; alerting on unusual platform actions | Low to medium |
 | T24 | Secrets in frontend bundles, git or logs | I | Secret store; `NEXT_PUBLIC_*` allow-list; bundle scan in CI; gitleaks in hooks and CI; log redaction | Low |
@@ -133,6 +140,8 @@ The threat model is reviewed at the end of every phase and whenever a new extern
 - A new token is issued on login, on MFA completion and on any privilege change (prevents fixation).
 - Users can list and revoke their sessions. A password change revokes all other sessions. Suspending a membership or institution revokes affected sessions.
 - A session is bound to its audience: a student-portal session is rejected by management routes even for the same user.
+- **Path to the API.** The cookie is host-only, so the browser sends it only to the app's own host. For requests to that host's `/api` path, the Vercel rewrite (Nginx locally) forwards it unchanged to `https://api.<domain>/{aud}/api/...`. The API reads only the cookie of the audience named by the prefix, and accepts only sessions stored with that audience. Choosing another prefix with a stolen cookie fails (ADR-033). The browser never sends these cookies to `api.<domain>`.
+- **Socket.IO** is authenticated with a single-use socket token (256-bit, valid 30 seconds, stored hashed, bound to the session, audience, namespace and institution) obtained over the same-origin REST API, never with the session cookie. Revoking a session disconnects its sockets (ADR-034).
 
 ### 4.3 Multi-factor authentication
 
@@ -275,18 +284,18 @@ The Exam Player reports page visibility changes, window focus loss, fullscreen e
 ### 9.4 CSRF
 
 - Cookies are `SameSite=Lax` and host-only.
-- Every cookie-authenticated `POST`, `PUT`, `PATCH`, `DELETE` requires `X-CSRF-Token` matching the session's CSRF secret (synchronizer token), and an `Origin` header equal to the app's own origin.
+- Every cookie-authenticated `POST`, `PUT`, `PATCH`, `DELETE` requires `X-CSRF-Token` matching the session's CSRF secret (synchronizer token), and an `Origin` header equal to the configured origin of the audience named by the API path prefix. It is never derived from `Host` or `X-Forwarded-Host`, which the proxy rewrites.
 - `GET` requests never change state.
 
 ### 9.5 Security headers
 
-Set by Nginx and the Next.js middleware:
+Set by each Next.js app (headers config, plus middleware for the per-request CSP nonce) and by the API on its own responses:
 
 | Header | Value |
 |---|---|
 | `Strict-Transport-Security` | `max-age=63072000; includeSubDomains; preload` |
-| `Content-Security-Policy` (Exam Player) | `default-src 'self'; script-src 'self' 'nonce-{n}' 'strict-dynamic'; style-src 'self' 'nonce-{n}'; img-src 'self' https://files.<domain>; font-src 'self'; connect-src 'self' wss://exam.<domain>; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; upgrade-insecure-requests` |
-| `Content-Security-Policy` (portals) | Same pattern with their own hosts |
+| `Content-Security-Policy` (Exam Player) | `default-src 'self'; script-src 'self' 'nonce-{n}' 'strict-dynamic'; style-src 'self' 'nonce-{n}'; img-src 'self' https://<files-bucket>.s3.eu-central-1.amazonaws.com; font-src 'self'; connect-src 'self' wss://api.<domain>; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; upgrade-insecure-requests` |
+| `Content-Security-Policy` (management, student) | Same pattern, with `connect-src 'self' wss://api.<domain> https://<files-bucket>.s3.eu-central-1.amazonaws.com` (sockets and presigned uploads) and the same bucket host in `img-src` |
 | `X-Content-Type-Options` | `nosniff` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` (`no-referrer` in the Exam Player) |
 | `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=()`; camera and microphone are allowed only on proctored exam pages in Phase 6 |
@@ -294,7 +303,7 @@ Set by Nginx and the Next.js middleware:
 | `Cross-Origin-Resource-Policy` | `same-origin` |
 | `Cache-Control` | `no-store` on authenticated responses |
 
-CORS stays closed: browsers call the API on their own origin.
+**CORS:** closed for REST, because browsers call REST on their own origin through the rewrite, and REST paths on `api.<domain>` send no CORS headers. The API answers CORS only on `/socket.io/*`, only for `https://manage.<domain>`, `https://my.<domain>` and `https://exam.<domain>` (exact preview origins in preview environments only, never wildcards), and never with `Access-Control-Allow-Credentials`. Browsers do not apply CORS to WebSocket connections, so the Socket.IO handshake checks the `Origin` header against the same allow-list itself (ADR-034). The S3 bucket's CORS rules allow only the app origins, and only for `GET` and `POST`.
 
 ### 9.6 Rate limiting
 
@@ -312,7 +321,7 @@ Redis-backed sliding windows, applied before expensive work:
 | Integrity events per attempt | 60 per minute (excess aggregated) |
 | General API per session | 600 per minute |
 
-Rate-limit decisions fail closed for authentication endpoints and fail open (with an alert) for answer saves, so a Redis outage never blocks candidates from saving.
+Limits run in the API, backed by Redis. The client IP is taken from Vercel's forwarded headers only on requests that carry a valid edge secret; otherwise the API uses the connecting address. Socket tokens are limited to 30 per minute per session. Rate-limit decisions fail closed for authentication endpoints and fail open (with an alert) for answer saves, so a Redis outage never blocks candidates from saving.
 
 ### 9.7 File uploads
 
@@ -342,7 +351,8 @@ The server never fetches URLs supplied by users. The application's `website` fie
 | MFA encryption key (versioned) | AES-256-GCM for TOTP secrets | Secret store | Yearly with re-encryption job |
 | S3 credentials | API and worker | Secret store | Quarterly |
 | SMTP credentials | Worker | Secret store | Per provider policy |
-| TLS certificates | Nginx | ACME automation | Automatic |
+| Edge secret (versioned, one per app) | Proves REST traffic came through the Vercel rewrite (ADR-033) | Vercel and Render environment variables | Quarterly; the API accepts two values during rotation |
+| TLS certificates | Vercel and Render (managed), Nginx locally | Provider-managed | Automatic |
 
 - Randomness from the operating system CSPRNG (`crypto.randomBytes`), never `Math.random`.
 - Standard algorithms only: Argon2id, SHA-256, HMAC-SHA256, AES-256-GCM, Ed25519 (Phase 7 packages). No custom cryptography.
@@ -352,12 +362,13 @@ The server never fetches URLs supplied by users. The application's `website` fie
 
 ## 11. Infrastructure security
 
-- **TLS** 1.2 and 1.3 only, modern cipher suites, HSTS preload, OCSP stapling. Internal traffic stays on a private network; database and Redis connections use TLS where they cross hosts.
-- **Network:** only Nginx is publicly reachable. PostgreSQL, Redis, object storage admin endpoints, metrics and the worker have no public ingress. Administrative access through a bastion or VPN with MFA.
-- **Containers:** non-root users, read-only root filesystems, dropped Linux capabilities, no privileged containers, pinned image digests, minimal base images.
+- **TLS:** 1.2 and 1.3 only, terminated by Vercel and Render with provider-managed certificates; HSTS preload on every host. The API-to-database connection crosses the internet between Render and Neon, so it uses TLS with `sslmode=verify-full`. Redis stays on Render's private network.
+- **Network:** the public entry points are the three Vercel projects and the API host `api.<domain>`. On the API host, REST requires the edge secret and only Socket.IO and the health endpoint answer without it. The worker, ClamAV, the OpenTelemetry collector and Redis are Render private services with no public ingress. Neon accepts connections only with credentials and TLS, from an IP allow-list of Render's outbound addresses where the plan offers it. The S3 bucket has Block Public Access on.
+- **Administrative access** goes through the provider consoles (Vercel, Render, Neon, AWS), each with SSO or MFA required for every team member, least-privilege team roles, and audit logs where offered. Human database access uses named roles, never the runtime credentials. No bastion is needed.
+- **Containers** (API, worker, ClamAV on Render): non-root users, read-only root filesystems, dropped Linux capabilities, no privileged containers, pinned image digests, minimal base images.
 - **Least privilege:** separate database roles (see [DATABASE_DESIGN.md](DATABASE_DESIGN.md#31-database-roles)); per-service S3 credentials scoped to the bucket; CI deploy credentials scoped to the environment.
 - **Supply chain:** `pnpm` lockfile with frozen installs; dependency scanning (`pnpm audit` and OSV) and container scanning (Trivy) in CI, failing on high and critical findings without an accepted exception; Renovate for updates; CodeQL static analysis; SBOM generated per release; GitHub Actions pinned by commit SHA.
-- **Backups and recovery:** continuous WAL archiving plus daily base backups, encrypted, stored off-site with separate credentials; point-in-time recovery; automated restore test at least monthly into an isolated environment with checks that the restored data is complete; documented disaster recovery runbook with RPO 5 min and RTO 1 h targets.
+- **Backups and recovery:** Neon point-in-time restore, plus a nightly encrypted logical dump stored in a backup bucket in a separate AWS account with separate credentials, so recovery does not depend on one vendor; automated restore test at least monthly into an isolated environment with checks that the restored data is complete; documented disaster recovery runbook with RPO 5 min and RTO 1 h targets.
 - **Monitoring:** alerts for authentication failure spikes, credential brute-force patterns, bursts of cross-tenant `404`s from one principal, RLS or permission errors, admin role changes, break-glass grants, audit insert failures, backup failures and certificate expiry.
 
 ---
@@ -379,9 +390,9 @@ The server never fetches URLs supplied by users. The application's `website` fie
 - **Minimization:** date of birth and phone numbers are optional and off unless an institution needs them; exam-only candidates need only a name and a candidate number.
 - **Roles:** the institution decides what data it collects about its students (controller); the platform processes it on the institution's behalf (processor). The data processing terms are a commercial document outside this repository.
 - **Rights requests:** export of a person's data per institution; erasure by anonymization where retention rules allow; both audited.
-- **Third parties:** email provider (recipient address and message content), error monitoring (scrubbed of personal data and bodies), hosting provider. Each is listed in a public subprocessor list.
-- **Applicable law:** pending. The first customers' country has not been confirmed yet (decision Q2 in [ARCHITECTURE_REVIEW.md](ARCHITECTURE_REVIEW.md#5-product-owner-decisions)). Once it is, this section names the data protection law that applies and how the product meets its main obligations (lawful basis, children's data, breach notification, cross-border transfer, data subject rights).
-- **Data residency:** the hosting region is an open item for Phase 0b and is decided there, before any real data is stored, with the applicable law's transfer rules in mind. The architecture supports a single region now and separate regional deployments later.
+- **Third parties:** email provider (recipient address and message content), error monitoring (scrubbed of personal data and bodies), and the hosting providers: Vercel (frontends), Render (API, worker, Redis), Neon (PostgreSQL) and AWS (object storage and backups). Each is listed in a public subprocessor list.
+- **Applicable law:** pending. Deferred to Phase 0b: the first customers' country has not been confirmed yet (decision Q2 in [ARCHITECTURE_REVIEW.md](ARCHITECTURE_REVIEW.md#5-product-owner-decisions)). Once it is, this section names the data protection law that applies and how the product meets its main obligations (lawful basis, children's data, breach notification, cross-border transfer, data subject rights).
+- **Data residency:** all production data is planned for Frankfurt (EU), the nearest region all chosen providers offer (ADR-032). The region is confirmed in Phase 0b, before any real data is stored, against the transfer rules of the applicable law. If that law requires local storage, the hosting decision is revisited by a new ADR. The architecture supports a single region now and separate regional deployments later.
 
 ---
 
