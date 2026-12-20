@@ -477,6 +477,9 @@ importers:
       msw:
         specifier: 2.15.0
         version: 2.15.0(@types/node@22.20.8)(typescript@6.0.3)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@oes/config':
         specifier: workspace:*
