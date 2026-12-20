@@ -1,3 +1,5 @@
+'use client';
+
 import { Card, CardContent, CardHeader, CardTitle } from '@oes/ui';
 import { KeyRound, Link2, MonitorSmartphone } from 'lucide-react';
 

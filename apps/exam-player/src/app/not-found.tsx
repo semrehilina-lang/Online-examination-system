@@ -1,3 +1,5 @@
+'use client';
+
 import { EmptyState } from '@oes/ui';
 import { SearchX } from 'lucide-react';
 
