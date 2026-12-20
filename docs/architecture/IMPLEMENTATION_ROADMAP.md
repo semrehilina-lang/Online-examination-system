@@ -64,7 +64,7 @@ Subscription quotas appear early in a minimal form (Phase 1 creates a subscripti
 
 - pnpm workspaces and Turborepo; `apps/management`, `apps/student`, `apps/exam-player`, `apps/api`, `apps/worker` booting with health endpoints; `packages/config`, `packages/contracts`, `packages/db`, `packages/ui`.
 - TypeScript strict everywhere; ESLint with module-boundary rules, bans on `$queryRawUnsafe`, `dangerouslySetInnerHTML` and raw hex colours in app code; Prettier.
-- Docker Compose for local development: PostgreSQL 16, Redis, MinIO, Mailpit (email capture), ClamAV, Nginx with same-origin routing for `manage.localhost`, `my.localhost`, `exam.localhost`.
+- Docker Compose for local development, unchanged by the hosting decision: PostgreSQL 16, Redis, MinIO, Mailpit (email capture), ClamAV, and Nginx. Nginx mirrors the production Vercel rewrites: `/api/*` on `manage.localhost`, `my.localhost` and `exam.localhost` goes to the API's `/{aud}/api/*` prefix with the edge secret, and `api.localhost` serves Socket.IO. Local and production then differ only in routing.
 - Database baseline: roles (`app_owner`, `app_runtime`, `app_routing`, `app_platform_reader`), extensions, RLS helper functions and the CI check that enforces them, `audit_logs` (partitioned), `outbox_events`, `idempotency_keys`, partition maintenance job.
 - API platform layer: Zod-validated config, request context and IDs, RFC 9457 error mapping, deny-by-default guard with the undeclared-route test, tenant transaction helper, audit writer, outbox writer and relay, rate-limit service, OpenTelemetry, Prometheus metrics, Sentry integration (disabled without a DSN).
 - Contracts pipeline: Zod endpoint definitions, generated OpenAPI 3.1, drift check in CI, typed client for the frontends.
@@ -72,7 +72,13 @@ Subscription quotas appear early in a minimal form (Phase 1 creates a subscripti
 - CI (GitHub Actions): install with frozen lockfile, lint, typecheck, unit, integration with Testcontainers, build, Playwright smoke across the three apps, CodeQL, dependency scan, container scan, gitleaks, frontend bundle secret scan, migration check against a fresh database.
 - lint-staged enabled in `.githooks/pre-commit`; `pnpm commit` wired to `scripts/commit.sh`.
 - `.env.example` files with placeholders; startup refuses invalid configuration.
-- ADR for the production orchestration target and hosting region.
+- **Production hosting** (ADR-032 to ADR-034):
+  - **Vercel:** one project per frontend, functions region `fra1`, `/api` rewrites with the `X-Edge-Secret` header transform, deployment protection on previews. An ESLint rule bans `@oes/db` and Redis clients in the three apps.
+  - **Render, Frankfurt:** the API as a web service on `api.<domain>`, the worker as a background worker, ClamAV and the OpenTelemetry collector as private services, and Key Value with persistence and `noeviction`. Defined as code (Render Blueprint) under `infra/`.
+  - **Managed services:** Neon projects for staging and production. S3 buckets per environment, with Block Public Access, IAM users per service and CORS limited to the app origins. A backup bucket in a separate AWS account, filled by a nightly logical dump.
+  - **Preview environments per pull request:** Vercel preview deployments, a Render preview environment and a Neon branch, with synthetic data only. Exact preview origins go in the socket allow-list.
+  - **Deploy workflows:** staging deploys on merge to `main`; production deploys are manual and approved, with migrations run first as `app_owner`.
+  - **Region confirmation:** Frankfurt is confirmed against the applicable law (Q2) before real data is stored, or the hosting decision is revisited by ADR.
 
 **Acceptance**
 
@@ -80,6 +86,20 @@ Subscription quotas appear early in a minimal form (Phase 1 creates a subscripti
 - CI is green on a clean clone; a deliberately failing test, a lint error, a secret in a test file and an undeclared route each make CI fail (demonstrated once, then reverted).
 - The RLS check fails on a test table created without a policy.
 - Audit and outbox rows are written in the same transaction as a sample state change in an integration test, and neither is written when the transaction rolls back.
+- **Neon gate:** the baseline migration runs unchanged on a Neon branch, including the four roles with `BYPASSRLS` on `app_routing` and `app_platform_reader`, the extensions, `FORCE ROW LEVEL SECURITY`, the resolver functions and the triggers. A primary-key query from Render Frankfurt has a p95 under 5 ms. If either fails, the fallback in ADR-032 goes through a superseding ADR before work continues.
+- **Rewrite checks** on a preview deployment:
+  - the session cookie round-trips through the rewrite and stays host-only;
+  - REST calls to `api.<domain>` without the edge secret get `404`;
+  - a valid cookie sent under another audience's prefix gets `401`;
+  - a cross-origin mutation fails the `Origin` check;
+  - authenticated responses carry `Cache-Control: no-store` and are not cached by Vercel.
+- **Socket checks:**
+  - a socket token works once, then fails;
+  - expired tokens, wrong origins and wrong namespaces are refused;
+  - a cookie alone does not authenticate a socket;
+  - revoking a session disconnects its sockets;
+  - a 3-hour WebSocket soak on Render drops no connections outside deploys.
+- **Worker continuity:** after a worker instance is stopped, the deadline sweeper and delayed jobs resume on the other instance within one sweep interval.
 
 ### 3.3 Phase 1: SaaS foundation
 
@@ -285,7 +305,11 @@ A successful frontend build alone never completes a phase.
 | Prisma limitations with RLS and partitioning | Workarounds in raw SQL | Tenant transaction helper; raw SQL migrations reviewed; ADR if Prisma blocks a requirement |
 | Over-trusting browser integrity signals | Unfair accusations | Human review required; limitations documented and shown to institutions |
 | Small team, three contributors | Review bottlenecks | Small pull requests per step; rotation queue; clear phase reports |
-| Hosting region and data protection obligations unclear | Rework of deployment | Hosting region decided in Phase 0b before real data is stored; applicable law named once the first customers' country is confirmed |
+| Hosting region and data protection obligations unclear | Rework of deployment | Frankfurt chosen (ADR-032) and confirmed in Phase 0b before real data is stored; applicable law named once the first customers' country is confirmed (Q2, deferred) |
+| Vercel rewrite adds latency to every answer save | Slower saves on poor connections | Rewrite runs in Vercel's CDN, not a function; client debouncing and queued saves; p95 measured from East Africa through the real path; ADR to revisit if the SLO is missed |
+| Neon does not allow the `BYPASSRLS` roles | Baseline migration blocked | Phase 0b Neon gate; role-targeted policy fallback through a superseding ADR |
+| A provider outage (Vercel, Render or Neon) during a sitting | Sittings interrupted | Provider status alerts; independent nightly backups; portable containers and standard PostgreSQL; sittings scheduled with the incident procedure in EXAMINATION_WORKFLOW.md |
+| Provider features and regions change | Hosting rework | Facts re-checked before contracts; standard containers, PostgreSQL and S3 keep migration cost low |
 
 ---
 
@@ -298,7 +322,7 @@ A successful frontend build alone never completes a phase.
 | Unit | Vitest | Domain logic, policies, grading, deadline rules, validators, crypto helpers | Every commit |
 | Integration | Vitest + Testcontainers (PostgreSQL 16, Redis) | Services with the real database: RLS, triggers, constraints, transactions, concurrency | Every commit |
 | API | Supertest | HTTP contract, guards, status codes, problem details, matrix and cross-tenant suites | Every commit |
-| E2E | Playwright | User journeys across the three apps through Nginx, including network and clock emulation | Every pull request (smoke on every commit) |
+| E2E | Playwright | User journeys across the three apps through Nginx locally and through the Vercel rewrites on preview deployments, including network and clock emulation | Every pull request (smoke on every commit) |
 | Accessibility | axe-core in Playwright | Every screen | Every pull request |
 | Load | k6 | Exam-day workloads (section 10) | Phase 4 onward, before major releases and large sittings |
 | Security | CodeQL, dependency and container scans, gitleaks, ZAP baseline | Code, dependencies, images, staging | Every pull request; ZAP nightly |
@@ -352,6 +376,8 @@ Once a category starts, it runs on every commit (except load and restore tests, 
 5. **Monitoring:** dashboards for each sitting subscribed while the sitting runs.
 
 **Levels:** 100, 500, 1,000 and 3,000 concurrent sessions. These are test targets, not promised capacities.
+
+**Path:** load runs go through the real production path (Vercel rewrite to Render in Frankfurt to Neon), with at least one load generator in East Africa, so the extra rewrite hop is in the numbers. Each run includes a socket reconnect storm, triggered by a rolling API deploy during the steady autosave scenario.
 
 **Recorded for each run:** p50, p95 and p99 latency per endpoint; error rate by status; database CPU, connections, lock waits and slow queries; Redis and queue lag; API and worker CPU and memory; and **answer persistence reliability**: every save acknowledged to a k6 client is checked against the database after the run (target: zero lost acknowledged saves, zero duplicate receipts).
 

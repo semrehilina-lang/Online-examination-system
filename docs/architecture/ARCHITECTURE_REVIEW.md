@@ -1,6 +1,6 @@
 # Architecture Review (Phase 0a)
 
-Status: Reviewed. Product owner decisions recorded on 2026-12-20 (section 5); two items still need input (Q1 domain name, Q2 country and applicable law).
+Status: Reviewed. Product owner decisions recorded on 2026-12-20 (section 5). Q1 (domain name) and Q2 (country and applicable law) are deferred to Phase 0b. Production hosting is decided (ADR-032 to ADR-034), and its risks are in section 4.1.
 
 The specification asks for the architecture to be reviewed for inconsistencies, missing relationships, security gaps and unnecessary complexity before Phase 1 begins. This document records that review, what was changed because of it, what risk remains, and the decisions that belong to the product owner.
 
@@ -17,7 +17,7 @@ The specification asks for the architecture to be reviewed for inconsistencies, 
 | [EXAMINATION_WORKFLOW.md](EXAMINATION_WORKFLOW.md) | The exam from authoring to appeals, including timing rules and edge cases |
 | [HYBRID_DEPLOYMENT_DESIGN.md](HYBRID_DEPLOYMENT_DESIGN.md) | How local exam nodes will work in Phase 7 |
 | [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md) | Phases, acceptance criteria, testing strategy, load tests |
-| [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md) | 30 decisions with alternatives and trade-offs |
+| [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md) | 34 decisions with alternatives and trade-offs (ADR-009 superseded by ADR-033) |
 
 ---
 
@@ -27,7 +27,7 @@ The specification asks for the architecture to be reviewed for inconsistencies, 
 2. Traced five journeys across all documents: institution onboarding, school and university setup, exam authoring and publishing, taking an exam with each access method, and grading to appeal. Every step had to name its tables, permissions, checks and audit events.
 3. Checked every table for tenant column, RLS class, composite foreign keys, owning module and delete policy.
 4. Walked the threat model against each journey.
-5. Mechanical checks: all 86 relative links and section anchors in the architecture documents resolve; all 21 Mermaid diagrams parse with Mermaid 11.
+5. Mechanical checks: all 119 relative links and section anchors in the architecture documents resolve; all 21 Mermaid diagrams parse with Mermaid 11.
 
 ---
 
@@ -88,7 +88,7 @@ Deliberately not in the design, each with a stated condition for revisiting it:
 | Public-key receipt signatures | A third party needs to verify receipts offline (ADR-019) |
 | Custom roles UI before Phase 6 | Schema supports them already |
 
-Accepted complexity, with reasons: three frontends and Nginx in local development (security isolation of the Exam Player, ADR-003 and ADR-009); ClamAV (untrusted documents opened by staff, ADR-021); RLS on top of application checks (cross-tenant leaks are the worst failure, ADR-006).
+Accepted complexity, with reasons: three frontends, with Vercel rewrites in production and Nginx in local development (security isolation of the Exam Player, ADR-003 and ADR-033); ClamAV (untrusted documents opened by staff, ADR-021); RLS on top of application checks (cross-tenant leaks are the worst failure, ADR-006).
 
 ---
 
@@ -103,6 +103,25 @@ Accepted complexity, with reasons: three frontends and Nginx in local developmen
 | Supply-chain compromise | Medium | Scanning, pinning, SBOM; industry-wide residual risk. |
 | Students without MFA targeted by credential stuffing | Low to medium | Breached-password checks, rate limits, optional MFA. |
 
+### 4.1 Risks introduced by the hosting decision
+
+The three Next.js apps run on Vercel; the API, the worker and ClamAV run on Render in Frankfurt; PostgreSQL is on Neon, Redis on Render Key Value and object storage on Amazon S3 (ADR-032 to ADR-034).
+
+| Risk | Mitigation |
+|---|---|
+| The Vercel rewrite adds a hop, and latency, to every answer save (browser to Vercel's edge to Frankfurt) | The rewrite runs in Vercel's CDN, not in a function, so it adds no cold start. Saves are debounced and queued, so the candidate never waits on them. The p95 save latency is measured through the real path with a load generator in East Africa. If the SLO is missed, the routing is revisited by a new ADR. |
+| Cold starts of Vercel Functions on server-rendered pages, worst at the start of a sitting | The Exam Player shell is static and loads its data through `/api`, so it does not depend on a warm function. Portal functions run in `fra1`, next to the API. The API and worker run on always-on Render instances and never cold start. Start-storm load tests include the page load. |
+| Socket.IO needs an extra public origin (`api.<domain>`) | Single-use socket tokens obtained over same-origin REST, never cookies; an explicit `Origin` check at the handshake; CORS only on `/socket.io/*` for the three app origins; CSP `connect-src` lists only that host. Without WebSocket, the player falls back to the REST clock (ADR-034). |
+| The API host is reachable directly from the internet | REST prefixes require the edge secret. Audience comes from the path and is checked against the stored session, so a forged header or prefix grants nothing. Rate limits run in the API, behind provider DDoS protection. |
+| The edge secret leaks | It grants no audience, session or permission. It is rotated quarterly; the API accepts two values during a rotation. |
+| Vercel's CDN caches an authenticated response | `Cache-Control: no-store` on every API response, checked by a test on a preview deployment. |
+| An API deploy reconnects every socket at once | Rolling deploys, reconnect jitter in the clients, a rate-limited token endpoint, a reconnect storm in every load test, and a change freeze during large sittings. |
+| The database link crosses the internet between Render and Neon | TLS with `sslmode=verify-full`; an IP allow-list of Render's outbound addresses where the plan offers it; a Phase 0b latency gate (p95 under 5 ms). |
+| Neon may not allow creating the `BYPASSRLS` roles | The Phase 0b Neon gate. The fallback (role-targeted policies) needs a superseding ADR and is never applied silently. |
+| One provider's outage (Vercel, Render or Neon) stops sittings | Provider status alerts, independent nightly backups in a separate account, standard containers and PostgreSQL that can move, and the incident procedure for interrupted sittings. This remains a residual risk of using managed providers. |
+| Frankfurt is far from East Africa, and the applicable law may require local storage | Frankfurt is the nearest region all four providers offer. It is confirmed against the Q2 law in Phase 0b before real data is stored; a residency requirement would trigger a new ADR. |
+| Provider facts change (Fly.io's region consolidation is an example) | Facts are re-checked before contracts. Standard interfaces keep the cost of a move low. |
+
 ---
 
 ## 5. Product owner decisions
@@ -111,8 +130,8 @@ These change behaviour customers will notice, or have legal or commercial weight
 
 | # | Question | Decision | Folded into |
 |---|---|---|---|
-| Q1 | Product domain and host names (management, student, exam, files, nodes) | Host layout accepted: `manage.`, `my.`, `exam.`, `files.`, `nodes.` under one registrable domain. **Domain name not provided yet**: documents keep the `<domain>` placeholder. | All documents use `<domain>`; Nginx and CSP in Phase 0b |
-| Q2 | Hosting region; data protection law for the first customers | Hosting region stays an open item for Phase 0b. **Country of the first customers not provided yet**: the applicable law is marked pending. | [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#13-privacy-and-data-protection), [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#8-risks) |
+| Q1 | Product domain and host names (management, student, exam, files, nodes) | **Deferred to Phase 0b.** Host layout accepted: `manage.`, `my.`, `exam.`, `files.`, `nodes.` under one registrable domain, plus `api.` for the API and Socket.IO (ADR-034). Until a domain is bought, documents keep the `<domain>` placeholder. `files.` stays reserved; signed URLs use the S3 bucket's own host until a custom file domain is added. | All documents use `<domain>`; Vercel, Render and CSP configuration in Phase 0b |
+| Q2 | Hosting region; data protection law for the first customers | **Deferred to Phase 0b.** The country of the first customers is not known yet, so the applicable law stays marked pending. The hosting providers and the initial region (Frankfurt) were decided on 2026-12-20 (ADR-032). The region is confirmed against the law in Phase 0b before any real data is stored. | [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#13-privacy-and-data-protection), [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md#adr-032-production-hosting-vercel-for-the-frontends-render-for-the-api-and-worker-managed-data-services), [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#8-risks) |
 | Q3 | Retention defaults | Accepted: results and answers 7 years after the academic year; attempt events 2 years; audit 7 years; proctoring media 90 days | [DATABASE_DESIGN.md](DATABASE_DESIGN.md#102-retention-defaults-configurable-per-institution), [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#12-audit-logging) |
 | Q4 | Default closing policy and network grace | Accepted: `HARD_CLOSE`, 10 seconds grace, both configurable per exam | [EXAMINATION_WORKFLOW.md](EXAMINATION_WORKFLOW.md#53-deadline), [DATABASE_DESIGN.md](DATABASE_DESIGN.md#57-exams) |
 | Q5 | How exam-only candidates see published results | **Changed by the product owner:** they view published results with their credential for 30 days after publication. Sign-in to start an attempt still closes at window close plus 24 hours; after that the credential opens only a read-only results session (ADR-031). | [EXAMINATION_WORKFLOW.md](EXAMINATION_WORKFLOW.md#63-individual-credentials), [DATABASE_DESIGN.md](DATABASE_DESIGN.md#58-distribution), [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#45-candidate-authentication), [ROLE_PERMISSION_MATRIX.md](ROLE_PERMISSION_MATRIX.md#66-exam-candidates-candidate-session), [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md#adr-031-two-scopes-for-individual-exam-credentials) |
@@ -126,7 +145,7 @@ These change behaviour customers will notice, or have legal or commercial weight
 | Q13 | Appeal window | Accepted: 7 days after publication, institution setting | [EXAMINATION_WORKFLOW.md](EXAMINATION_WORKFLOW.md#134-appeals) |
 | Q14 | Supervisors in Phase 5 | Accepted: Exam Supervisor role in Phase 5 with monitoring only | [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#37-phase-5-grading-monitoring-and-reporting) |
 
-Still needed from the product owner: the domain name (Q1, when bought) and the first customers' country (Q2), so the applicable data protection law can be named in [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#13-privacy-and-data-protection). Neither blocks Phase 0b from starting; the country must be known before any real data is stored.
+Deferred to Phase 0b: the domain name (Q1, when bought) and the first customers' country (Q2), so the applicable data protection law can be named in [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#13-privacy-and-data-protection). Neither blocks Phase 0b from starting. The domain is needed before the first staging deploy on custom hosts, and the country before any real data is stored.
 
 Hybrid-specific questions are listed in [HYBRID_DEPLOYMENT_DESIGN.md](HYBRID_DEPLOYMENT_DESIGN.md#18-open-questions) and can wait until Phase 7.
 
@@ -134,4 +153,4 @@ Hybrid-specific questions are listed in [HYBRID_DEPLOYMENT_DESIGN.md](HYBRID_DEP
 
 ## 6. Next step
 
-All ADRs are `Accepted` (ADR-001 to ADR-031). When this pull request is approved and merged, Phase 0b (engineering foundation, see [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#32-phase-0b-engineering-foundation)) can start on its own branch.
+ADR-001 to ADR-034 are `Accepted`, except ADR-009, which is `Superseded by ADR-033`. When this pull request is approved and merged, Phase 0b (engineering foundation, see [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#32-phase-0b-engineering-foundation)) can start on its own branch.
