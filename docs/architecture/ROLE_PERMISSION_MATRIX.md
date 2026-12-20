@@ -319,8 +319,8 @@ Each role gets its own navigation, built from effective permissions. Items a rol
 
 | App | Role | Main navigation |
 |---|---|---|
-| Management | Super Admin | Overview · Applications · Institutions · Plans · Subscriptions · Platform Admins · Audit · Analytics |
-| Management | Platform Support | Overview · Institutions · Support Requests · Audit |
+| Management | Super Admin | Overview · Applications · Institutions · Plans · Subscriptions · Platform Admins · Support Requests · Audit · Analytics |
+| Management | Platform Support | Overview · Institutions · Support Requests · Audit · Analytics |
 | Management | Institution Admin | Dashboard · People · Academic Structure · Courses & Offerings · Question Banks · Exams · Monitoring · Results · Reports · Audit · Settings · Subscription |
 | Management | Institution Staff | Dashboard · People · Academic Structure · Courses & Offerings · Exams (schedule, assign, credentials) · Monitoring · Results · Reports |
 | Management | Teacher | My Courses · Question Banks · Exams · Monitoring · Grading · Results · Reports |
