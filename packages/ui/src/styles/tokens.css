@@ -1,0 +1,67 @@
+/*
+ * Classic design tokens (AGENTS.md). This file is the only place raw colour values live.
+ * Light is the default; the `dark` class on <html> switches to the dark theme.
+ */
+:root {
+  color-scheme: light;
+  --background: #f1eadc;
+  --surface: #faf6ee;
+  --surface-sunken: #e5dccb;
+  --sidebar: #111010;
+  --sidebar-foreground: #f1eadc;
+  --sidebar-muted: #a39c93;
+  --sidebar-accent: #e08a95;
+  --sidebar-hover: #2a2725;
+  --foreground: #111010;
+  --muted-foreground: #5e5852;
+  --border: #d6cbb6;
+  --input: #8c8172;
+  --primary: #641e29;
+  --primary-hover: #4f1720;
+  --primary-foreground: #f1eadc;
+  --ring: #641e29;
+  --danger: #a3262f;
+  --danger-foreground: #f1eadc;
+  --success: #2f6b4f;
+  --warning: #8a5a12;
+  --info: #1f4e79;
+  --chart-1: #641e29;
+  --chart-2: #111010;
+  --chart-3: #8c8172;
+  --chart-4: #1f4e79;
+  --chart-5: #2f6b4f;
+  --overlay: rgb(17 16 16 / 0.5);
+  --shadow-popover: 0 8px 24px rgb(17 16 16 / 0.12);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #111010;
+  --surface: #1c1a19;
+  --surface-sunken: #2a2725;
+  --sidebar: #1c1a19;
+  --sidebar-foreground: #f1eadc;
+  --sidebar-muted: #a39c93;
+  --sidebar-accent: #e08a95;
+  --sidebar-hover: #2a2725;
+  --foreground: #f1eadc;
+  --muted-foreground: #a39c93;
+  --border: #3a3633;
+  --input: #6b655f;
+  --primary: #e08a95;
+  --primary-hover: #f08080;
+  --primary-foreground: #111010;
+  --ring: #e08a95;
+  --danger: #f08080;
+  --danger-foreground: #111010;
+  --success: #6fbf95;
+  --warning: #e0b062;
+  --info: #7fb2e0;
+  --chart-1: #e08a95;
+  --chart-2: #f1eadc;
+  --chart-3: #8c8172;
+  --chart-4: #7fb2e0;
+  --chart-5: #6fbf95;
+  --overlay: rgb(0 0 0 / 0.6);
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.45);
+}
