@@ -206,18 +206,9 @@ importers:
 
   apps/exam-player:
     dependencies:
-      '@hookform/resolvers':
-        specifier: 5.9.2
-        version: 5.9.2(react-hook-form@7.94.0(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)
-      '@oes/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
       '@oes/ui':
         specifier: workspace:*
         version: link:../../packages/ui
-      '@tanstack/react-query':
-        specifier: 5.108.9
-        version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
       lucide-react:
         specifier: 1.94.0
         version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
@@ -230,22 +221,10 @@ importers:
       react-dom:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
-      react-hook-form:
-        specifier: 7.94.0
-        version: 7.94.0(@types/react@19.3.4)(react@19.3.1)
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-      zustand:
-        specifier: 5.1.0
-        version: 5.1.0(@types/react@19.3.4)(react@19.3.1)
     devDependencies:
       '@oes/config':
         specifier: workspace:*
         version: link:../../packages/config
-      '@oes/mocks':
-        specifier: workspace:*
-        version: link:../../packages/mocks
       '@tailwindcss/postcss':
         specifier: 4.3.5
         version: 4.3.5
@@ -279,9 +258,6 @@ importers:
       jsdom:
         specifier: 26.1.0
         version: 26.1.0(supports-color@7.2.0)
-      msw:
-        specifier: 2.15.0
-        version: 2.15.0(@types/node@22.20.8)(typescript@6.0.3)
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5
