@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+minimumReleaseAgeExclude:
+  - lint-staged@17.7.1
+# Dependency build scripts are denied unless listed (pnpm default). esbuild is needed by
+# Vite and Vitest. msw's postinstall only copies its worker; scripts/msw-worker.mjs does that.
+allowBuilds:
+  esbuild: true
+  msw: false

@@ -1,0 +1,43 @@
+{
+  "name": "@oes/exam-player",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "predev": "node ../../scripts/msw-worker.mjs copy public",
+    "dev": "next dev --port 3002",
+    "prebuild": "node ../../scripts/msw-worker.mjs remove public",
+    "build": "next build",
+    "start": "next start --port 3002",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@oes/contracts": "workspace:*",
+    "@oes/ui": "workspace:*",
+    "@tanstack/react-query": "5.108.9",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zustand": "5.1.0"
+  },
+  "devDependencies": {
+    "@oes/config": "workspace:*",
+    "@oes/mocks": "workspace:*",
+    "@tailwindcss/postcss": "4.3.5",
+    "@testing-library/jest-dom": "6.10.0",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.15",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "5.2.0",
+    "eslint": "9.39.5",
+    "jsdom": "26.1.0",
+    "msw": "2.15.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3",
+    "vitest": "3.2.7"
+  }
+}

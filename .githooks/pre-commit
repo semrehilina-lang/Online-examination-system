@@ -29,11 +29,10 @@ done
 scan_staged || refuse "the staged changes contain secret-looking files or content (listed above)."
 
 # 3. lint-staged ------------------------------------------------------------
-# >>> LINT-STAGED: enable once package.json and lint-staged exist (Phase 0b). >>>
-# if [ -f "$ROOT/package.json" ]; then
-#   pnpm exec lint-staged
-# fi
-# <<< LINT-STAGED <<<
+# Formatting check on the staged files (Prettier through lint-staged).
+if [ -f "$ROOT/package.json" ] && [ -d "$ROOT/node_modules/.bin" ]; then
+  (cd "$ROOT" && pnpm exec lint-staged) || refuse "lint-staged failed (run pnpm format, then stage again)."
+fi
 # ---------------------------------------------------------------------------
 
 exit 0
