@@ -111,7 +111,11 @@ export function currentSession(db: MockDb, ctx: MockContext): MockSession | unde
 export function route<E extends AnyEndpoint>(
   ctx: MockContext,
   endpoint: E,
-  resolve: (args: ResolverArgs<E>) => EndpointResponse<E> | Promise<EndpointResponse<E>>,
+  /**
+   * Synchronous on purpose: the state is read, changed and saved with no await in between,
+   * so concurrent requests can never overwrite each other's changes.
+   */
+  resolve: (args: ResolverArgs<E>) => EndpointResponse<E>,
 ): HttpHandler {
   const pattern = pathPattern(endpoint.path);
   const matcher = (url: URL) => pattern.test(url.pathname);
@@ -160,7 +164,8 @@ export function route<E extends AnyEndpoint>(
           body = parsed.data;
         }
 
-        // Read, change and save the state; failures are saved too (failed sign-ins count).
+        // Read, change and save the state in one synchronous step; failures are saved too
+        // (failed sign-ins count).
         const db = ctx.store.read();
         let result: unknown;
         try {
@@ -176,7 +181,7 @@ export function route<E extends AnyEndpoint>(
             }
             session.lastSeenAt = ctx.now().toISOString();
           }
-          result = await resolve({
+          result = resolve({
             params,
             query,
             body,

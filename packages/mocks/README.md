@@ -65,5 +65,4 @@ localStorage.removeItem('oes-mock-db');
 
 - One session per app origin. Signing in again replaces it, like the real cookie.
 - Rate limits are per identifier only; the per-IP limits cannot be simulated in a browser.
-- Concurrent requests read and write the whole state, so two simultaneous writes can lose one.
 - Exam, results and grading data arrive with the stages that build those screens (F3 to F5).
