@@ -61,15 +61,12 @@ export function StudentShell({ navItems, contextSwitcher, userMenu, children }: 
       <SkipLink />
       <header className="sticky top-0 z-30 border-b border-border bg-background">
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-4 px-4 sm:px-6">
-          <Link
-            href="/"
-            className="flex items-center gap-2 rounded-control"
-            aria-label="Student portal home"
-          >
+          <Link href="/" className="flex items-center gap-2 rounded-control">
             <LogoMark className="size-7 text-primary" />
-            <span className="hidden font-display text-lg font-semibold sm:inline">
+            <span className="sr-only sm:not-sr-only sm:font-display sm:text-lg sm:font-semibold">
               Examinations
             </span>
+            <span className="sr-only">, Student Portal home</span>
           </Link>
           <Tabs items={navItems} pathname={pathname} className="hidden min-w-0 flex-1 md:block" />
           <div className="ml-auto flex items-center gap-1">

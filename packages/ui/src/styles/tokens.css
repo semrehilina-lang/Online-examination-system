@@ -1,5 +1,8 @@
 /*
  * Classic design tokens (AGENTS.md). This file is the only place raw colour values live.
+ * Contrast note: --warning text reaches 4.5:1 on --background and --surface (also with a 5%
+ * tint) but not on --surface-sunken (4.34:1), so warning text never sits on sunken surfaces.
+ *
  * Light is the default; the `dark` class on <html> switches to the dark theme. The `light`
  * and `dark` classes also scope a theme to one element (the design-system page shows both).
  */

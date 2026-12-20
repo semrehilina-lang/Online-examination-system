@@ -130,7 +130,7 @@ const toneStyles: Record<StatusTone, { className: string; icon: LucideIcon }> = 
   neutral: { className: 'border-border bg-surface-sunken text-foreground', icon: CircleDot },
   info: { className: 'border-info/40 bg-info/10 text-info', icon: Info },
   success: { className: 'border-success/40 bg-success/10 text-success', icon: CircleCheck },
-  warning: { className: 'border-warning/40 bg-warning/10 text-warning', icon: TriangleAlert },
+  warning: { className: 'border-warning/40 bg-warning/5 text-warning', icon: TriangleAlert },
   danger: { className: 'border-danger/40 bg-danger/10 text-danger', icon: CircleAlert },
   pending: { className: 'border-border bg-surface text-muted-foreground', icon: Clock },
   blocked: { className: 'border-danger/40 bg-danger/10 text-danger', icon: Ban },

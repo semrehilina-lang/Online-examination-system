@@ -46,7 +46,6 @@ export function ContextSwitcher({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={`${label}. Current: ${current?.label ?? 'none'}`}
           className={cn(
             'flex w-full min-w-0 items-center gap-2 rounded-control border px-3 py-2 text-left text-sm',
             tone === 'sidebar'
@@ -56,6 +55,8 @@ export function ContextSwitcher({
           )}
         >
           <span className="flex min-w-0 flex-1 flex-col">
+            {/* Visible text stays part of the accessible name (WCAG 2.5.3). */}
+            <span className="sr-only">{label}. Current: </span>
             <span className="truncate font-medium">{current?.label ?? 'Choose…'}</span>
             {current?.description ? (
               <span
@@ -135,15 +136,17 @@ export function UserMenu({
             'h-10 gap-2 px-2',
             tone === 'sidebar' && 'text-sidebar-foreground hover:bg-sidebar-hover',
           )}
-          aria-label={`Account menu for ${name}`}
         >
+          <span className="sr-only">Account menu for </span>
           <span
             className="inline-flex size-8 items-center justify-center rounded-full border border-border bg-surface-sunken text-xs font-semibold text-foreground"
             aria-hidden="true"
           >
             {initials}
           </span>
-          <span className="hidden max-w-40 truncate text-sm font-medium md:inline">{name}</span>
+          <span className="sr-only md:not-sr-only md:max-w-40 md:truncate md:text-sm md:font-medium">
+            {name}
+          </span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">

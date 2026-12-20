@@ -53,10 +53,12 @@ export function ExamTimer({ remainingMs, className }: { remainingMs: number; cla
   }, [tone, remainingMs]);
   return (
     <div
+      role="timer"
+      data-tone={tone}
       className={cn(
         'inline-flex items-center gap-2 rounded-control border px-3 py-1 font-mono text-base font-semibold tabular-nums',
         tone === 'neutral' && 'border-border text-foreground',
-        tone === 'warning' && 'border-warning bg-warning/10 text-warning',
+        tone === 'warning' && 'border-warning bg-warning/5 text-warning',
         tone === 'danger' && 'border-danger bg-danger/10 text-danger',
         className,
       )}
