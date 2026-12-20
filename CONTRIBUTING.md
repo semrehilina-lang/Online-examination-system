@@ -55,7 +55,7 @@ Once `package.json` exists, `pnpm commit "<type>: <message>"` runs the same scri
 
 `core.hooksPath` points at [.githooks](.githooks):
 
-- `pre-commit` rejects any commit whose author or committer email is not in `contributors.json` (or whose name does not match that email's login), and scans staged files for secrets: gitleaks when it is installed, otherwise a built-in pattern check. Installing [gitleaks](https://github.com/gitleaks/gitleaks) is recommended for full coverage. lint-staged will run here once the code exists.
+- `pre-commit` rejects any commit whose author or committer email is not in `contributors.json` (or whose name does not match that email's login), and scans staged files for secrets: gitleaks when it is installed, otherwise a built-in pattern check. Installing [gitleaks](https://github.com/gitleaks/gitleaks) is recommended for full coverage. A line may carry the inline comment `gitleaks:allow` only when it holds a public, synthetic value (such as the mock API's documented development password), and the same comment must say why; the marker exempts the line from the generic credential rule only, never from the specific key patterns. lint-staged will run here once the code exists.
 - `commit-msg` rejects messages that are not Conventional Commits. Git's own merge messages (`Merge branch ...`) are accepted. It also rejects any `Co-authored-by:` trailer whose email is not in `contributors.json`.
 
 Hooks are a local safety net and can be skipped with `--no-verify`. Branch protection on GitHub is the control that cannot be skipped.
