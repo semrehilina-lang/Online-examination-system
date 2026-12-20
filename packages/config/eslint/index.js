@@ -88,7 +88,8 @@ export function nextApp() {
       },
     },
     {
-      files: ['src/mocks/**'],
+      // The development bootstrap, and tests, which run against the mock API.
+      files: ['src/mocks/**', '**/*.test.ts', '**/*.test.tsx', 'vitest.setup.ts'],
       rules: { 'no-restricted-imports': 'off' },
     },
   );
