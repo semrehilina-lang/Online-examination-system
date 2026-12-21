@@ -1,0 +1,6 @@
+@import 'tailwindcss';
+@import '@oes/config/tailwind/preset.css';
+@import '@oes/ui/styles.css';
+
+/* Generate the classes used inside the shared components. */
+@source '../../../../packages/ui/src';

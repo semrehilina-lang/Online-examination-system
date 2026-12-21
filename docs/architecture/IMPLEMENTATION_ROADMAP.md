@@ -47,6 +47,8 @@ flowchart LR
   P4 -. "proven reliable in production" .-> P7
 ```
 
+**Order of work (ADR-035):** the frontend track in [section 11](#11-frontend-track) runs first, against contracts and a development-only mock API. The backend phases below follow and replace the mocks feature by feature. Stage F1 delivers Phase 0b's monorepo, shared packages and design-system foundation; Phase 0b keeps the database, CI, Docker and hosting work.
+
 Subscription quotas appear early in a minimal form (Phase 1 creates a subscription at approval; Phase 4 enforces the concurrent-attempt quota) because quota checks must exist in the code paths they protect. Plan management UI and billing come in Phase 6.
 
 ---
@@ -382,3 +384,33 @@ Once a category starts, it runs on every commit (except load and restore tests, 
 **Recorded for each run:** p50, p95 and p99 latency per endpoint; error rate by status; database CPU, connections, lock waits and slow queries; Redis and queue lag; API and worker CPU and memory; and **answer persistence reliability**: every save acknowledged to a k6 client is checked against the database after the run (target: zero lost acknowledged saves, zero duplicate receipts).
 
 **Pass criteria:** the SLOs in [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md#15-observability) at 100, 500 and 1,000; at 3,000, results are recorded and any shortfall becomes a capacity decision with an ADR, not a silent limit.
+
+---
+
+## 11. Frontend track
+
+Decided by the product owner on 2026-12-21 (ADR-035). The complete frontend is built before the backend and before any deployment work. The backend phases in section 3 follow and replace the mocks feature by feature.
+
+**Rules for every stage**
+
+- **Contracts first:** every request and response a screen uses is a Zod schema in `packages/contracts`, matching [DATABASE_DESIGN.md](DATABASE_DESIGN.md), [ROLE_PERMISSION_MATRIX.md](ROLE_PERMISSION_MATRIX.md) and [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md#12-api-conventions): paths under `/api/v1`, problem-details errors, pagination, decimal scores as strings, UTC timestamps. Screens import only from the contracts and the typed API client.
+- **Mock API:**
+  - MSW handlers in `packages/mocks`, with seed data for two institutions (one school, one university), every role, and exams in every state.
+  - The mocks enforce role permissions, tenant separation, no answer keys in candidate responses, server-side timers and deadlines, and idempotent submission.
+  - They run only when `NEXT_PUBLIC_API_MOCKING=enabled` in development. A build check fails if they reach a production build.
+- **Scope limits:** no deployment, Docker, database, Redis or cloud work. Everything runs locally with `pnpm dev`.
+- **Design system:** the Classic palette, tokens and typography in [../../AGENTS.md](../../AGENTS.md), with light and dark themes and no raw hex values in app code.
+- **Screen quality:** every screen has loading, empty, error and success states, works with the keyboard only, passes axe checks, and is responsive at 375, 768, 1366 and 1920 px.
+- **Tests:** component tests (Vitest and Testing Library) for forms and logic, and Playwright journeys for each stage against the mock API. Results are reported as run.
+- **Workflow:** one stage per session, on branch `frontend/f<n>-<topic>`, with commits through `scripts/commit.sh`, pushes through `scripts/push.sh`, and one pull request and one stage report per stage. The report covers what was built, real test results, screenshots in both themes, gaps, and the contracts the backend must implement.
+
+**Stages**
+
+| Stage | Name | Scope |
+|---|---|---|
+| F1 | Foundation | pnpm workspaces and Turborepo; `apps/management`, `apps/student`, `apps/exam-player` (Next.js App Router, TypeScript strict); `packages/ui` (buttons, form controls, data table, dialogs, toasts, stepper, empty and error states, skeletons, status badges, file upload), `packages/contracts`, `packages/mocks`, `packages/config`; ManagementShell, StudentShell and ExamShell; role-based navigation built from permissions; theme switcher; a `/design-system` page with every component in both themes; login screens with mock sessions for every role and an institution switcher |
+| F2 | Platform and institution admin | Institution application form with document upload; Super Admin overview, applications review queue, institution list and detail, suspend and reactivate, plans (read-only), platform admins, audit log; Institution Admin dashboard, administrators and staff, invitations, settings and branding, campuses, audit log; MFA enrolment and step-up prompts; account pages (profile, sessions, password) |
+| F3 | Academic and people | Setup wizard (school or university template); academic years and terms; organizational unit tree editor; programs, subjects and courses, groups, course offerings; teacher, student and staff directories; enrollments and teaching assignments; bulk import with preview and error report; teacher "My courses" dashboard |
+| F4 | Question bank and exam builder | Question banks and topics; question editor for every type (single and multiple choice, true/false, short answer, fill in the blank, numeric, essay, matching, ordering, images with alt text) with version history; search and filters; exam list per offering; the five-step exam builder (Details, Questions, Schedule, Security, Review & Publish) with validation checklist, candidate preview and publish; controlled revisions |
+| F5 | Distribution, Student Portal and Exam Player | Candidates and imports; assignments; credential batches with printable slips and shared links with access codes; Student Portal (home, my exams, results, notifications, receipts); the complete Exam Player (all three sign-in methods, instructions, every question type, navigation modes, mark for review, autosave indicator with offline queue, server-synced timer with warning and danger states, connection indicator, text size, submit confirmation, receipt), kept lightweight and distraction-free |
+| F6 | Grading, monitoring and reports | Grading queue by question, rubric scoring, anonymous marking, adjustments, results and publication, appeals; live monitoring dashboard per sitting with incidents and supervisor actions (mock live updates); reports and analytics with charts in the Classic chart palette; export requests; notification centre |

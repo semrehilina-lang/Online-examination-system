@@ -1,0 +1,5 @@
+{
+  "extends": "@oes/config/tsconfig/library.json",
+  "compilerOptions": { "types": ["node", "vitest/globals"] },
+  "include": ["src", "vitest.config.ts"]
+}

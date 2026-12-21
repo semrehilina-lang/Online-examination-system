@@ -8,6 +8,12 @@
 # gitleaks is used for the content scan when it is installed; otherwise a
 # built-in pattern check runs. The pattern check is a safety net, not a full
 # secret scanner: install gitleaks for complete coverage.
+#
+# A line that deliberately holds a public, synthetic value (such as the
+# documented development password of the mock API) may carry the inline
+# comment `gitleaks:allow`. gitleaks honours it, and so does the generic
+# "hard-coded credential assignment" rule below. The specific key patterns
+# are never exempt.
 
 scan_staged_filenames() {
   git diff --cached --name-only --diff-filter=ACMR | awk '
@@ -53,7 +59,7 @@ scan_staged_content_patterns() {
     /^\+/ {
       text = substr($0, 2)
       for (i = 1; i <= n; i++) if (text ~ re[i]) { printf "  %s:%d: %s\n", file, ln, rule[i]; found = 1 }
-      if (!example && tolower(text) ~ generic) { printf "  %s:%d: hard-coded credential assignment\n", file, ln; found = 1 }
+      if (!example && text !~ /gitleaks:allow/ && tolower(text) ~ generic) { printf "  %s:%d: hard-coded credential assignment\n", file, ln; found = 1 }
       ln++
     }
     END { exit found ? 1 : 0 }'

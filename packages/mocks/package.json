@@ -1,0 +1,31 @@
+{
+  "name": "@oes/mocks",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./browser": "./src/browser.ts",
+    "./node": "./src/node.ts",
+    "./seed": "./src/seed/index.ts",
+    "./dev-accounts": "./src/dev-accounts.ts",
+    "./handlers": "./src/handlers/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@oes/contracts": "workspace:*",
+    "msw": "2.15.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@oes/config": "workspace:*",
+    "@types/node": "^22",
+    "eslint": "9.39.5",
+    "typescript": "6.0.3",
+    "vitest": "3.2.7"
+  }
+}

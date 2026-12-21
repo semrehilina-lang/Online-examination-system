@@ -22,7 +22,7 @@ Template:
 - Consequences: what becomes easier, harder, or must be watched
 ```
 
-ADR-001 to ADR-030 were proposed in Phase 0a on 2026-12-19 and accepted by the product owner on 2026-12-20 together with the decisions in [ARCHITECTURE_REVIEW.md](ARCHITECTURE_REVIEW.md#5-product-owner-decisions). ADR-031 records one of those decisions. ADR-032 to ADR-034 record the production hosting decision made by the product owner on 2026-12-20; ADR-033 supersedes ADR-009.
+ADR-001 to ADR-030 were proposed in Phase 0a on 2026-12-19 and accepted by the product owner on 2026-12-20 together with the decisions in [ARCHITECTURE_REVIEW.md](ARCHITECTURE_REVIEW.md#5-product-owner-decisions). ADR-031 records one of those decisions. ADR-032 to ADR-034 record the production hosting decision made by the product owner on 2026-12-20; ADR-033 supersedes ADR-009. ADR-035 records the frontend-first decision made by the product owner on 2026-12-21.
 
 ## Index
 
@@ -62,6 +62,7 @@ ADR-001 to ADR-030 were proposed in Phase 0a on 2026-12-19 and accepted by the p
 | 032 | Production hosting: Vercel for the frontends, Render for the API and worker, managed data services | Accepted |
 | 033 | Same-origin API through Vercel rewrites with per-audience API paths | Accepted |
 | 034 | Socket.IO on the API origin with single-use socket tokens | Accepted |
+| 035 | Frontend-first with contracts and a development-only mock API | Accepted |
 
 ---
 
@@ -444,3 +445,33 @@ ADR-001 to ADR-030 were proposed in Phase 0a on 2026-12-19 and accepted by the p
   - There is one more origin to configure in CSP (`connect-src 'self' wss://api.<domain>`).
   - A deploy that replaces API instances makes every client reconnect at once, so the token endpoint and handshake are load-tested as a reconnect storm.
   - Networks that block WebSocket lose live pushes but not correctness.
+
+## ADR-035: Frontend-first with contracts and a development-only mock API
+
+- Status: Accepted
+- Date: 2026-12-21
+- Context: The product owner decided on 2026-12-21 to build the complete frontend of the three apps before the backend and before any deployment work. That way the screens, roles and workflows can be reviewed with real users early. The frontends must still match the architecture documents, and the backend must later fit them without rework.
+- Decision:
+  - **Contracts first.** Every request and response a screen uses is a Zod schema in `packages/contracts`, declared as an endpoint `{ method, path, params, query, body, responses, permission }` (ADR-012). Contracts follow [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md#12-api-conventions): paths under `/api/v1`, problem-details errors with stable codes, page and cursor pagination, decimal scores as strings, and UTC timestamps. The permission catalogue and default role matrix live in `packages/contracts/src/authz/`, and a test keeps them identical to [ROLE_PERMISSION_MATRIX.md](ROLE_PERMISSION_MATRIX.md). Screens import only from `@oes/contracts` and its typed API client.
+  - **Mock API for development only.** `packages/mocks` holds Mock Service Worker (MSW) handlers built from the same contracts, with seed data for two institutions (one school, one university), every role, and exams in every state. The mocks enforce the rules the real API will enforce:
+    - session audience per app and CSRF tokens on mutations;
+    - role permissions from the contract matrix;
+    - tenant separation (`404` outside the caller's memberships);
+    - no answer keys in candidate responses;
+    - server-side timers and deadlines;
+    - idempotent submission.
+    
+    They answer with the same status codes and error codes as the contracts.
+  - **Never in production builds.** Mocks start only when `NODE_ENV` is `development` and `NEXT_PUBLIC_API_MOCKING=enabled`, through a dynamic import that production builds eliminate. The MSW worker script is copied into `public/` only for `pnpm dev` and is git-ignored. A build check fails if any production build output contains mock code, seed data or the worker script, and it is checked with the flag deliberately set.
+  - **Client-side data fetching** in this track. Screens load data with TanStack Query through the typed client. Server-side prefetching (SYSTEM_ARCHITECTURE.md section 13) is added once the real API exists, reusing the same query functions.
+  - **Stages F1 to F6** are listed in [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md#11-frontend-track). Each stage gets its own branch and pull request. No deployment, Docker, database, Redis or cloud work happens in this track; everything runs locally with `pnpm dev`.
+  - **Backend phases follow** and replace the mocks feature by feature. A feature is switched to the real API only when its endpoints pass the same contract tests and the authorization tests required by [ROLE_PERMISSION_MATRIX.md](ROLE_PERMISSION_MATRIX.md#10-testing-requirements).
+- Alternatives considered:
+  - Backend first, as the original roadmap had it: correct, but users see nothing for months.
+  - Static mock JSON without rules: faster, but screens would be built against behaviour the API will never have (no 403, 404 or 409 paths).
+  - A separate mock server process: closer to the real network path, but one more process to run, and the service-worker approach already exercises real `fetch` calls on the apps' own origin.
+- Consequences:
+  - The contracts become the binding interface between the frontend and the backend phases; changing one later means changing the contract, the mock and the screen together.
+  - Mock behaviour can drift from the real API. The mocks are built from the same schemas and permission matrix, and the backend replaces them only through contract tests.
+  - Phase 0b's monorepo, packages and design-system foundation are delivered by stage F1. Phase 0b keeps the database, CI, Docker and hosting work.
+  - Security controls in the mocks (CSRF, sessions, tenant checks) are behavioural stand-ins for development only. They protect nothing and must never be described as protection.

@@ -1,0 +1,37 @@
+{
+  "name": "online-examination-system",
+  "private": true,
+  "description": "Multi-institution online examination management SaaS (monorepo).",
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": ">=22.12.0",
+    "pnpm": ">=10"
+  },
+  "scripts": {
+    "dev": "turbo run dev --filter=./apps/*",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:e2e": "playwright test",
+    "check:no-mocks": "node scripts/check-no-mocks.mjs",
+    "check:no-hex": "node scripts/check-no-hex.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "commit": "sh scripts/commit.sh",
+    "typecheck:e2e": "tsc -p e2e"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@oes/config": "workspace:*",
+    "@playwright/test": "1.66.1",
+    "@types/node": "^22",
+    "lint-staged": "17.7.1",
+    "prettier": "3.10.3",
+    "turbo": "2.11.17",
+    "typescript": "6.0.3"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs,cjs,json,css,md,yaml,yml}": "prettier --check"
+  }
+}
